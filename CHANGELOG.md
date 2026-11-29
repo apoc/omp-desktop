@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-11-29
+
 ### Added
 
 - Notification sounds: a short synthesised sound plays when an agent asks you something or finishes a turn, in any tab, with six sounds to pick from and a volume (Settings → Session → Sounds, off by default; “in background” plays only while the window is not focused). Each cue has its own sound or none, and a ▶ button previews it (#91).
