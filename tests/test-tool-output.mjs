@@ -161,4 +161,35 @@ check("a write card names its file and takes the size from omp's result text", (
   assert.equal(failed.bytes, undefined);
 });
 
+check("wait cards keep job statuses and snapshot output; todo cards keep action, task and progress", () => {
+  const wStart = buildToolStartCard({ toolName: "wait", toolCallId: "w1", args: {} }, "12:00");
+  const wDone = finalizeToolCard(wStart, {
+    result: {
+      content: [{ type: "text", text: "## Still Running (1)\n\n- er-session [bash]" }],
+      details: { op: "wait", jobs: [{ id: "er-session", type: "bash", status: "running", label: "run job" }] },
+    },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(wDone.waitJobs)), [{ id: "er-session", type: "bash", status: "running", label: "run job" }]);
+  assert.equal(wDone.outputText, "## Still Running (1)\n\n- er-session [bash]");
+  assert.equal(wDone.output.length, 3);
+
+  const tdStart = buildToolStartCard({ toolName: "todo_write", toolCallId: "td1", args: { op: "done", task: "Verify build" } }, "12:00");
+  assert.equal(tdStart.todoOp, "done");
+  assert.equal(tdStart.todoTask, "Verify build");
+  const tdDone = finalizeToolCard(tdStart, {
+    result: {
+      content: [{ type: "text", text: "ok" }],
+      details: {
+        op: "done",
+        phases: [{ name: "P1", tasks: [{ content: "Verify build", status: "completed" }, { content: "Ship", status: "pending" }] }],
+      },
+    },
+  });
+  assert.equal(tdDone.todoDone, 1);
+  assert.equal(tdDone.todoTotal, 2);
+
+  const grepCard = buildToolStartCard({ toolName: "grep", toolCallId: "g1", args: { pattern: "chat-stream", path: "src" } }, "12:00");
+  assert.equal(grepCard.target, "chat-stream · src");
+});
+
 console.log(`tool-output: ${passed} checks passed`);

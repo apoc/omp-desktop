@@ -103,6 +103,12 @@
        must load before them. -->
   <script src="app/chat-collapse.js"></script>
 
+  <!-- Opt-in "stream" message layout helpers: step grouping, wall-clock worked
+       time, category summaries and wait-polling coalescing. Dependency-free
+       IIFE; design/chat/chat-view.jsx destructures window.OMP_STREAM_LAYOUT at
+       top level, so this must load before it. -->
+  <script src="app/stream-layout.js"></script>
+
   <!-- Prompt history (issue #16): pure list/navigation helpers, in-memory
        only. Dependency-free IIFE; composer.jsx references window.
        OMP_PROMPT_HISTORY, and live.js reads it at its own top-level IIFE

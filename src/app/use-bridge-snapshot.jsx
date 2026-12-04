@@ -61,6 +61,7 @@ function useThemeEffect(t, projectPath) {
     root.classList.add(`density-${t.density}`);
     if (t.monoChat) root.classList.add("mono-chat");
     else            root.classList.remove("mono-chat");
+    root.classList.toggle("chat-stream", t.chatStyle === "stream");
     // The accent override and its three derived tokens (app/accent.js), so
     // focus rings, glows and the xterm selection follow it. Cleared first:
     // an accent equal to the theme's own keeps the theme's hand-tuned set.
@@ -69,7 +70,7 @@ function useThemeEffect(t, projectPath) {
     const appearance = window.OMP_PROJECT_APPEARANCE.resolve(t, projectPath);
     window.OMP_ACCENT.applyThemeTokens(root, appearance.theme, appearance.accent);
     if (t.fontSize) root.style.fontSize = `${t.fontSize}%`;
-  }, [t.theme, t.accent, t.projectAppearance, projectPath, t.density, t.monoChat, t.fontSize]);
+  }, [t.theme, t.accent, t.projectAppearance, projectPath, t.density, t.monoChat, t.chatStyle, t.fontSize]);
 }
 
 

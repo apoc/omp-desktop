@@ -118,6 +118,28 @@ check("folded thinking starts collapsed, even while the reply streams", () => {
   assert.deepEqual(C.collapseStates(msgs, { thinking: "folded", after: 30 }), { 1: true, 2: true });
 });
 
+check("liveOpen: folded thinking stays open while the reply streams, then folds", () => {
+  const msgs = [think(1), think(2, { streaming: true })];
+  assert.deepEqual(C.collapseStates(msgs, { thinking: "folded", after: 30, liveOpen: true }), { 1: true, 2: false });
+  assert.deepEqual(C.collapseStates([think(1), think(2)], { thinking: "folded", after: 30, liveOpen: true }), { 1: true, 2: true });
+});
+
+check("liveOpen: short thinking blocks also get a collapse state without aging others", () => {
+  const shortThink = { _id: 1, kind: "assistant", thought: "**Checking status**", streaming: false };
+  const liveShort = { _id: 2, kind: "assistant", thought: "**Running**", streaming: true };
+  assert.deepEqual(C.collapseStates([shortThink, liveShort], { thinking: "folded", after: 30, liveOpen: true }), { 1: true, 2: false });
+  // Without liveOpen, short thinking blocks remain unmanaged (upstream behaviour).
+  assert.deepEqual(C.collapseStates([shortThink, liveShort], { thinking: "folded", after: 30 }), {});
+});
+
+check("liveOpen: short bash tools and settled edits fold cleanly while inline read stays unmanaged", () => {
+  const shortBash = { _id: 1, kind: "tool", tool: "bash", status: "done", output: [{ line: "ok" }] };
+  const inlineRead = { _id: 2, kind: "tool", tool: "read", status: "done", target: "a.js" };
+  const settledEdit = { _id: 3, kind: "tool", tool: "edit", status: "done", diff: [{ kind: "add", text: "x" }, { kind: "ctx", text: "y" }] };
+  assert.deepEqual(C.collapseStates([shortBash, inlineRead, settledEdit], { tool: "folded", after: 30, liveOpen: true }), { 1: true, 3: true });
+  assert.deepEqual(C.collapseStates([shortBash, inlineRead, settledEdit], { tool: "folded", after: 30 }), { 3: false });
+});
+
 check("each kind follows its own mode", () => {
   const msgs = [think(1), bash(2, LONG), think(3), bash(4, LONG)];
   assert.deepEqual(C.collapseStates(msgs, { thinking: "open", tool: "folded", after: 1 }),
@@ -223,6 +245,23 @@ check("Expand all covers a running card still too short for a toggle: it stays e
   assert.deepEqual(C.collapseStates([finished], { tool: "folded", overrides: all }), { 1: false });
   // Without the toggle, folded would have collapsed it.
   assert.deepEqual(C.collapseStates([finished], { tool: "folded" }), { 1: true });
+});
+
+check("stream mode (liveOpen): short thinking, image reads and wait outputs get toggles; bubbles leaves them unchanged", () => {
+  const shortThink = { _id: 1, kind: "assistant", thought: "Quick check" };
+  const textRead   = { _id: 2, kind: "tool", tool: "read", status: "ok", target: "a.js" };
+  const imgRead    = { _id: 3, kind: "tool", tool: "read", status: "ok", target: "a.png", images: [{ data: "AA" }] };
+  const waitCard   = { _id: 4, kind: "tool", tool: "wait", status: "ok", output: [{ line: "Still Running (1)", color: "fg" }] };
+  const msgs = [shortThink, textRead, imgRead, waitCard];
+  assert.deepEqual(C.collapseStates(msgs, { thinking: "folded", tool: "folded", liveOpen: false }), {});
+  assert.deepEqual(
+    C.collapseStates(msgs, { thinking: "folded", tool: "folded", liveOpen: true }),
+    { 1: true, 3: true, 4: true },
+  );
+  assert.deepEqual(
+    C.collapseStates(msgs, { thinking: "open", tool: "open", liveOpen: true }),
+    { 1: false, 3: false, 4: false },
+  );
 });
 
 console.log(`chat-collapse: ${passed} checks passed`);

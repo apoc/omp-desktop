@@ -68,6 +68,8 @@
           { options: opts(["cozy", "compact", "dense"]) }),
         tweak("fontSize", "slider", "Font size", "Scales all text and icons, the terminal's font included.", "zoom scale text",
           { min: 75, max: 150, step: 5, unit: "%" }),
+        tweak("chatStyle", "seg", "Message style", "`stream` lays the reply out as one flowing column with compact tool rows; `bubbles` keeps avatars, cards and timestamps.", "chat layout transcript bubbles stream compact",
+          { options: opts(["bubbles", "stream"]) }),
         tweak("monoChat", "toggle", "Monospace chat", "Show messages in the monospace font instead of the UI font.", "font"),
       ] },
     ] },

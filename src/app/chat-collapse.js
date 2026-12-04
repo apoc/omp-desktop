@@ -111,13 +111,17 @@
 
   // A tool card "folded" still shows: running output, an edit's diff (what
   // changed is the point of the card), a failed call (omp's `isError`).
-  const keepsOpen = m => m.kind === "tool" && (isLive(m) || m.tool === "edit" || !!m.isError);
+  // With `liveOpen` (the stream message style), thinking that is still
+  // streaming stays open too, and settled edits fold to a single summary row
+  // ("Edited file.js +N -M") that expands on click.
+  const keepsOpen = (m, liveOpen) => (m.kind === "tool" && (isLive(m) || (!liveOpen && m.tool === "edit") || !!m.isError))
+    || (liveOpen && isLive(m));
 
   // Whether a block with a toggle starts collapsed under `mode`; `aged`:
   // enough newer blocks follow it.
-  function _collapsedBy(mode, m, lines, aged) {
+  function _collapsedBy(mode, m, lines, aged, liveOpen) {
     if (mode === "open") return false;
-    if (mode === "folded") return !keepsOpen(m);
+    if (mode === "folded") return !keepsOpen(m, liveOpen);
     return aged && lines > SHORT_LINES && !isLive(m);
   }
 
@@ -131,8 +135,9 @@
    *    message shown when they scrolled away; blocks after it do not age
    *    older ones, so nothing collapses under the reader. Null when the
    *    view follows the latest message, or when that message is gone.
-   *  - `hidden(msg)`: messages the chat does not render. */
-  function collapseStates(messages, { thinking = "auto", tool = "auto", after, overrides = NO_OVERRIDES, horizonId = null, hidden = () => false } = {}) {
+   *  - `hidden(msg)`: messages the chat does not render.
+   *  - `liveOpen`: "folded" keeps a still-streaming block open as well. */
+  function collapseStates(messages, { thinking = "auto", tool = "auto", after, overrides = NO_OVERRIDES, horizonId = null, hidden = () => false, liveOpen = false } = {}) {
     const wait = clampAfter(after);
     let horizon = messages.length - 1;
     if (horizonId != null) {
@@ -145,11 +150,19 @@
       const m = messages[i];
       if (m._id == null || hidden(m)) continue;
       const lines = measuredLines(m);
-      if (lines <= PREVIEW_LINES) continue;
+      // In stream mode, every thinking block (even a short 1-line summary) and
+      // every tool card with an expandable body gets a collapse state so the UI
+      // can fold them cleanly to a single line.
+      const streamThink = liveOpen && m.kind === "assistant" && !!m.thought;
+      const streamTool  = liveOpen && m.kind === "tool" && (
+        (lines > 0 && (m.tool !== "read" || (m.images?.length ?? 0) > 0))
+        || (m.tool === "wait" && (m.output?.length ?? 0) > 0)
+      );
+      if (lines <= PREVIEW_LINES && !streamThink && !streamTool) continue;
       out[m._id] = Object.hasOwn(overrides, m._id)
         ? overrides[m._id]
-        : _collapsedBy(m.kind === "tool" ? tool : thinking, m, lines, newer >= wait);
-      if (i <= horizon) newer++;
+        : _collapsedBy(m.kind === "tool" ? tool : thinking, m, lines, newer >= wait, liveOpen);
+      if (i <= horizon && lines > PREVIEW_LINES) newer++;
     }
     return out;
   }

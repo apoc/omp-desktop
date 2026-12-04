@@ -1,0 +1,465 @@
+/* ── chatStyle "stream" (root .chat-stream) ──────────────────────────────
+   Transcript layout: one centred reading column, right-aligned user blocks,
+   collapsible thinking and step groups, pure one-line folded tool rows with
+   click-to-expand output, hover copy bar under replies, and a compact task
+   list docked above the composer. */
+.chat-stream .chat-wrap { flex-direction: column; }
+.chat-stream .chat-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.chat-stream .chat-stage > .chat-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.chat-stream .chat-stage .chat-jump-latest {
+  bottom: 12px;
+  backdrop-filter: blur(8px);
+}
+.chat-stream .chat-jump-latest svg circle { display: none; }
+.chat-stream .chat-pad {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 28px 28px 24px;
+  gap: 10px;
+}
+
+.chat-stream .row.assistant > .ass-rail,
+.chat-stream .row.tool > .ass-rail { display: none; }
+
+.chat-stream .ass-meta { margin-bottom: 2px; min-height: 0; }
+.chat-stream .ass-meta > .mono,
+.chat-stream .ass-meta > .chip.muted,
+.chat-stream .ass-meta > .thinking-chip { display: none; }
+
+.chat-stream .ass-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  min-height: 18px;
+}
+.chat-stream .row.assistant + .row.assistant { margin-top: -6px; }
+.chat-stream .ass-foot .copy-btn.ass-copy {
+  margin-left: 0;
+  opacity: 0;
+  transition: opacity 140ms var(--ease-out);
+}
+.chat-stream .row.assistant:hover .ass-foot .copy-btn.ass-copy,
+.chat-stream .ass-foot .copy-btn.ass-copy:focus-visible,
+.chat-stream .ass-foot .copy-btn.ass-copy.is-copied,
+.chat-stream .ass-foot .copy-btn.ass-copy.is-failed { opacity: 1; }
+
+.chat-stream .row.user {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+.chat-stream .chat-pad > .row.user:first-child { margin-top: 0; }
+.chat-stream .user-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 85%;
+  min-width: 0;
+}
+.chat-stream .user-bubble {
+  max-width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--bg-hover);
+  -webkit-user-select: text;
+}
+.chat-stream .user-meta { display: none; }
+.chat-stream .user-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 2px;
+  min-height: 18px;
+}
+.chat-stream .user-foot .copy-btn.user-copy {
+  opacity: 0;
+  transition: opacity 140ms var(--ease-out);
+}
+.chat-stream .row.user:hover .user-foot .copy-btn.user-copy,
+.chat-stream .user-foot .copy-btn.user-copy:focus-visible,
+.chat-stream .user-foot .copy-btn.user-copy.is-copied,
+.chat-stream .user-foot .copy-btn.user-copy.is-failed { opacity: 1; }
+
+/* Fine-line step & tool icons (uniform 14px muted monochrome stroke) */
+.chat-stream .stream-ico {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--fg-4);
+}
+.chat-stream .tool-card.running .stream-ico { color: var(--accent); }
+.chat-stream .tool-card.is-error .stream-ico { color: var(--rose); }
+.chat-stream .step-group-head:hover .stream-ico,
+.chat-stream .thought-head:hover .stream-ico,
+.chat-stream .tool-card-head.is-toggleable:hover .stream-ico { color: var(--fg-3); }
+
+/* Collapsible thinking block */
+.chat-stream .thought-stream { margin: 0 0 2px; }
+.chat-stream .thought-head {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+  max-width: calc(100% + 12px);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-sans);
+  font-size: var(--d-text-sm);
+  color: var(--fg-3);
+  cursor: pointer;
+  text-align: left;
+}
+.chat-stream .thought-head:hover { background: var(--bg-hover); color: var(--fg-2); }
+.chat-stream .thought-head svg:not(.stream-ico) {
+  flex: none;
+  color: var(--fg-4);
+  transition: transform 120ms var(--ease-out);
+}
+.chat-stream .thought-head svg:not(.stream-ico) circle,
+.chat-stream .step-group-head svg:not(.stream-ico) circle,
+.chat-stream .tool-card-head .collapse-toggle svg circle,
+.chat-stream .tool-card-head > svg:not(.stream-ico) circle { display: none; }
+.chat-stream .thought-head[aria-expanded="false"] svg:not(.stream-ico) { transform: rotate(-90deg); }
+.chat-stream .thought-label { flex: none; font-weight: 400; }
+.chat-stream .thought-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-4);
+}
+.chat-stream .thought-summary::before { content: "· "; }
+.chat-stream .thought-body {
+  margin: 3px 0 8px 6.5px;
+  padding: 2px 0 2px 18px;
+  border-left: 1px solid color-mix(in oklab, var(--line-bright) 72%, transparent);
+  font-size: var(--d-text-sm);
+  line-height: 1.65;
+  color: var(--fg-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-stream .thought-bold {
+  font-weight: 500;
+  color: var(--fg-3);
+}
+
+/* Grouped intermediate steps (fine-line icon + subtle vertical tree guide) */
+.chat-stream .step-group { display: flex; flex-direction: column; }
+.chat-stream .step-group-head {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+  max-width: calc(100% + 12px);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-sans);
+  font-size: var(--d-text-sm);
+  color: var(--fg-3);
+  cursor: pointer;
+  text-align: left;
+  align-self: flex-start;
+}
+.chat-stream .step-group-head:hover { background: var(--bg-hover); color: var(--fg-2); }
+.chat-stream .step-group-head svg:not(.stream-ico) {
+  flex: none;
+  color: var(--fg-4);
+  transition: transform 120ms var(--ease-out);
+}
+.chat-stream .step-group-head[aria-expanded="false"] svg:not(.stream-ico) { transform: rotate(-90deg); }
+.chat-stream .step-group-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.chat-stream .step-group-brief {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-4);
+}
+.chat-stream .step-group-brief::before { content: "· "; }
+.chat-stream .step-group-body {
+  margin: 4px 0 6px 6.5px;
+  padding: 2px 0 2px 18px;
+  border-left: 1px solid color-mix(in oklab, var(--line-bright) 72%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.chat-stream .step-group-body .row.tool + .row.tool { margin-top: 0; }
+.chat-stream .step-group-body .row.tool + .row.assistant,
+.chat-stream .step-group-body .row.assistant + .row.assistant { margin-top: 0; }
+.chat-stream .step-group-body .thought-stream { margin: 0; }
+.chat-stream .step-group-body .thought-body {
+  margin: 2px 0 4px 6.5px;
+  line-height: 1.55;
+}
+.chat-stream .step-group-body .row.fade-up { animation: none; }
+.chat-stream .step-group-body .tool-bash,
+.chat-stream .step-group-body .tool-search,
+.chat-stream .step-group-body .diff-wrap,
+.chat-stream .step-group-body .tool-eval { margin: 4px 0 6px 22px; }
+.chat-stream .step-group + .row.assistant,
+.chat-stream .row.tool + .row.assistant { margin-top: 6px; }
+
+/* Compact one-line tool rows (icon + verb/command + right-hugging chevron) */
+.chat-stream .row.tool + .row.tool { margin-top: -2px; }
+.chat-stream .tool-card,
+.chat-stream .tool-card.running {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.chat-stream .tool-card-head {
+  position: relative;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+  gap: 8px;
+  min-width: 0;
+  background: none;
+  color: var(--fg-3);
+}
+.chat-stream .tool-card-head.is-toggleable { cursor: pointer; }
+.chat-stream .tool-card-head.is-toggleable:hover { background: var(--bg-hover); }
+.chat-stream .tool-card-head.is-toggleable:hover .tool-title { color: var(--fg-2); }
+.chat-stream .tool-card-spacer { display: none; }
+.chat-stream .tool-dot {
+  position: absolute;
+  left: -9px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+}
+.chat-stream .tool-dot.is-running {
+  background: var(--accent);
+  animation: pulseDot 1.4s ease-in-out infinite;
+}
+.chat-stream .tool-dot.is-error { background: var(--rose); }
+.chat-stream .tool-tag {
+  display: inline-block;
+  flex: none;
+  white-space: nowrap;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0;
+  background: none !important;
+  color: var(--fg-3) !important;
+  font-family: var(--font-sans);
+  font-size: var(--d-text-sm);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.chat-stream .tool-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-family: var(--font-sans);
+  color: var(--fg-3);
+  font-size: var(--d-text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-stream .tool-diff-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  font-size: var(--d-text-xs);
+  font-weight: 500;
+}
+.chat-stream .tool-diff-stat .is-add { color: var(--diff-add-fg); }
+.chat-stream .tool-diff-stat .is-rem { color: var(--diff-rm-fg); }
+.chat-stream .tool-sub { color: var(--fg-4); }
+.chat-stream .tool-link {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.chat-stream .tool-link:hover {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.chat-stream .tool-card-head > .chip.muted { display: none; }
+.chat-stream .tool-card-head > .chip.accent { display: none; }
+.chat-stream .tool-card-head .btn.icon.collapse-toggle {
+  width: 1.4em;
+  height: 1.4em;
+  color: var(--fg-4);
+  opacity: 0.6;
+  transition: opacity 120ms var(--ease-out);
+}
+.chat-stream .tool-card-head .collapse-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.chat-stream .tool-card-head .collapse-toggle[aria-expanded="true"] svg { transform: rotate(0deg); }
+.chat-stream .tool-card-head:hover .btn.icon.collapse-toggle { opacity: 1; }
+.chat-stream .tool-card.running .tool-tag { color: var(--fg-2) !important; }
+
+.chat-stream .stream-live-status {
+  padding: 2px 0;
+  font-size: var(--d-text-sm);
+  color: var(--fg-3);
+}
+
+/* Bodies (bash output, search hits, diffs, read images) in a light inset. */
+.chat-stream .tool-foot { padding: 2px 0 4px 14px; color: var(--fg-3); }
+.chat-stream .tool-bash,
+.chat-stream .tool-search,
+.chat-stream .diff-wrap,
+.chat-stream .tool-eval {
+  margin: 4px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-elevated);
+}
+.chat-stream .tool-bash { border-top: 1px solid var(--line); }
+
+/* Docked task list above the composer (clean border card, no collapse header) */
+.chat-stream .docked-plan-wrap {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 28px 12px;
+  background: var(--bg-window);
+  flex: none;
+}
+.chat-stream .inline-plan {
+  margin-top: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+.chat-stream .inline-plan.is-docked {
+  position: relative;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+.chat-stream .inline-plan.is-docked .inline-plan-body {
+  position: relative;
+  padding: 10px 14px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.chat-stream .inline-plan.is-docked .inline-task {
+  align-items: center;
+  gap: 9px;
+  padding: 4px 0;
+}
+.chat-stream .inline-plan.is-docked .task-mark {
+  width: 15px;
+  height: 15px;
+  margin-top: 0;
+}
+.chat-stream .inline-plan.is-docked .task-ring {
+  width: 13px;
+  height: 13px;
+  color: var(--fg-4);
+}
+.chat-stream .inline-plan.is-docked .task-done-ico {
+  width: 13px;
+  height: 13px;
+  color: var(--fg-3);
+}
+.chat-stream .inline-plan.is-docked .task-dots {
+  display: grid;
+  grid-template-columns: repeat(2, 3.5px);
+  gap: 2.5px;
+  width: 9.5px;
+  height: 9.5px;
+}
+.chat-stream .inline-plan.is-docked .task-dots i {
+  display: block;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: var(--fg-2);
+  animation: taskDotCycle 1.2s ease-in-out infinite;
+}
+.chat-stream .inline-plan.is-docked .task-dots i:nth-child(1) { animation-delay: 0s; }
+.chat-stream .inline-plan.is-docked .task-dots i:nth-child(2) { animation-delay: 0.3s; }
+.chat-stream .inline-plan.is-docked .task-dots i:nth-child(4) { animation-delay: 0.6s; }
+.chat-stream .inline-plan.is-docked .task-dots i:nth-child(3) { animation-delay: 0.9s; }
+@keyframes taskDotCycle {
+  0%, 100% { opacity: 0.22; transform: scale(0.85); }
+  25%      { opacity: 0.95; transform: scale(1); }
+  60%      { opacity: 0.35; transform: scale(0.9); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-stream .inline-plan.is-docked .task-dots i { animation: none; opacity: 0.65; }
+}
+.chat-stream .inline-plan-dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  color: var(--fg-4);
+  opacity: 0;
+  transition: opacity 120ms var(--ease-out);
+}
+.chat-stream .inline-plan.is-docked:hover .inline-plan-dismiss,
+.chat-stream .inline-plan-dismiss:focus-visible { opacity: 1; }
+.chat-stream .inline-plan-dismiss:hover { color: var(--fg-2); }
+.chat-stream .inline-plan-dismiss svg circle { display: none; }
+
+/* Stream Markdown typography refinements */
+.chat-stream .ass-body .md-content { line-height: 1.72; }
+.chat-stream .ass-body .md-content p { margin: 0 0 0.85em; }
+.chat-stream .ass-body .md-content p:last-child { margin-bottom: 0; }
+.chat-stream .ass-body .md-content ul,
+.chat-stream .ass-body .md-content ol { margin: 0.35em 0 0.85em; }
+.chat-stream .ass-body .md-content li { margin-bottom: 0.3em; }
+.chat-stream .ass-body .md-content code:not(.hljs) {
+  padding: 0.12em 0.42em;
+  border-radius: 5px;
+  background: var(--bg-hover);
+  border: 0;
+  font-size: 0.88em;
+}
+.chat-stream .ass-body .md-content .code-block {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+}
+.chat-stream .ass-body .md-content blockquote {
+  border-left: 2px solid var(--line-bright);
+  color: var(--fg-3);
+  background: transparent;
+}
+.chat-stream .ass-body .md-content th,
+.chat-stream .ass-body .md-content td {
+  border-color: var(--line);
+  padding: 6px 10px;
+}
