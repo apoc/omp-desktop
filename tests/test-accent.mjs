@@ -74,6 +74,10 @@ check("applyThemeTokens switches theme class and sets derived tokens only when a
   assert.deepEqual([...classes], ["theme-daylight"]);
   assert.equal(props.get("--accent"), "#ff7ac6");
   assert.equal(props.get("--accent-soft"), "rgba(255, 122, 198, 0.12)");
+  A.applyThemeTokens(root, "ivory", "#C6613F");
+  assert.deepEqual([...classes], ["theme-ivory"]);
+  A.applyThemeTokens(root, "charcoal", "#C6613F");
+  assert.deepEqual([...classes], ["theme-charcoal"]);
 });
 
 console.log(`accent: ${passed} checks passed`);

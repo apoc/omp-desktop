@@ -74,6 +74,7 @@
 /* Mirrors .btn.primary's text-on-accent, Daylight variant included. */
 .gitb-ref.head { color: #06241B; background: var(--accent); border-color: var(--accent); font-weight: 600; }
 .theme-daylight .gitb-ref.head { color: #FAF7EF; }
+.theme-ivory .gitb-ref.head, .theme-charcoal .gitb-ref.head { color: #FFFFFF; }
 .gitb-ref.branch { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }
 .gitb-ref.remote { color: var(--fg-3); }
 .gitb-ref.none { color: var(--fg-4); border-color: var(--line); font-style: italic; }

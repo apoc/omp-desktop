@@ -129,6 +129,14 @@
   transition: border-color 160ms;
 }
 .composer-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* Ivory / Charcoal: focus lifts the field (deeper shadow) rather than an
+   accent ring. */
+.theme-ivory .composer-row:focus-within { border-color: var(--line-bright); box-shadow: 0 4px 20px rgba(0, 0, 0, 0.075); }
+.theme-charcoal .composer-row:focus-within { border-color: var(--line-bright); box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35); }
+/* ...and an empty composer's send button is a bare dark arrow, filled with
+   the accent once there is something to send. */
+.theme-ivory .composer-row .btn.primary:disabled,
+.theme-charcoal .composer-row .btn.primary:disabled { background: transparent; border-color: transparent; color: var(--fg); }
 .composer-input { flex: 1; padding: 4px 4px 4px 4px; }
 .composer-input textarea {
   width: 100%;
