@@ -3068,7 +3068,7 @@
           msgs[idx]     = updated;
           state.messages = msgs;
           activeToolCards.delete(ev.toolCallId);
-          if (ev.toolName === "todo_write") {
+          if (ev.toolName === "todo_write" || ev.toolName === "todo") {
             const phases = ev.result?.details?.phases ?? ev.result?.phases ?? [];
             if (phases.length > 0) {
               state.kanban   = window.buildKanban(phases);
