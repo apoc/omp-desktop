@@ -49,6 +49,10 @@
       const { failure, ...rest } = out;
       out = { ...rest, retried: true, ...(live.superseded ? { superseded: true } : {}), ...(failure ? { pendingFailure: failure } : {}) };
     }
+    const livePlans = live.blocks?.filter(b => b.type === "plan");
+    if (livePlans?.length && !out.blocks?.some(b => b.type === "plan")) {
+      out = { ...out, blocks: [...(out.blocks ?? []), ...livePlans] };
+    }
     return out;
   }
 

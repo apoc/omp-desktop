@@ -18,13 +18,29 @@ function PhasePill({ phase }) {
       borderColor: `color-mix(in oklab, ${m.color} 35%, var(--line))`,
       background:  `color-mix(in oklab, ${m.color} 12%, transparent)`,
     }}>
-      <Icon name={m.icon} size={9} color={m.color} /> {m.label}
+      <Icon name={m.icon} size={9} color={m.color} /> {OMP_TR(m.label)}
     </span>
   );
 }
 
 // ── Plan kanban ───────────────────────────────────────────────────────
-function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
+function PlanKanban({ kanban, planMeta, onClose, onAbort, foreground = true }) {
+  window.OMP_I18N.useLocale();
+  React.useEffect(() => {
+    if (!foreground) return undefined;
+    const onKey = (e) => {
+      // Do not check `e.defaultPrevented`: useKeymapDispatch calls
+      // preventDefault() on Escape before its app.interrupt handler bails out
+      // for open overlays. `foreground` ensures only the topmost overlay closes.
+      if (e.key === "Escape" && !e.isComposing) {
+        e.preventDefault();
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, foreground]);
+
   const total  = kanban.reduce((n, c) => n + c.tasks.length, 0);
   const done   = kanban.reduce((n, c) => n + c.tasks.filter(t => t.status === "done").length, 0);
   const inProg = kanban.reduce((n, c) => n + c.tasks.filter(t => t.status === "in_progress").length, 0);
@@ -43,7 +59,7 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Icon name="plan" size={16} color="var(--accent)" />
               <span style={{ fontSize: "var(--d-text-lg)", fontWeight: 600 }}>
-                {phase === "done" ? "plan complete" : "executing plan"}
+                {phase === "done" ? OMP_TR("plan complete") : OMP_TR("executing plan")}
               </span>
               <PhasePill phase={phase} />
               <span className="chip muted mono">
@@ -57,7 +73,7 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
               </div>
             )}
           </div>
-          <button className="btn ghost icon" onClick={onClose} title={OMP_TR("close (esc)")}>
+          <button type="button" className="btn ghost icon" onClick={onClose} title={OMP_TR("close (esc)")}>
             <Icon name="close" size={11} />
           </button>
         </div>
@@ -83,7 +99,8 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
         </div>
 
         {/* Columns */}
-        <div className="kanban-cols">
+        <div className="kanban-cols"
+          style={kanban.length > 0 && kanban.length < 3 ? { gridTemplateColumns: `repeat(${kanban.length}, 1fr)` } : undefined}>
           {kanban.length > 0
             ? kanban.map((col, idx) => (
                 <KanbanCol key={col.id} col={col} idx={idx} mode={phase} />
@@ -102,9 +119,10 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
             <>
               <span style={{ color: "var(--fg-4)" }}>{OMP_TR("agent is executing the plan")}</span>
               <div style={{ flex: 1 }} />
-              <button className="btn danger" onClick={onAbort}>
+              <button type="button" className="btn danger" onClick={onAbort}>
                 <Icon name="stop" size={10} /> {OMP_TR("abort")}
               </button>
+              <button type="button" className="btn outlined" onClick={onClose}>{OMP_TR("close")}</button>
             </>
           )}
           {phase === "done" && (

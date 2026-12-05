@@ -276,6 +276,7 @@ function App() {
   const handlePreviewFile = React.useCallback(
     target => setPreview({ key: planKey, target }), [planKey]);
   const closePreview = React.useCallback(() => setPreview(null), []);
+  const handleOpenKanban = React.useCallback(() => setPlanOpen(true), []);
   const previewToGit = React.useCallback(path => { setPreview(null); handleOpenFile(path); }, [handleOpenFile]);
   // The git browser and the files panel refetch when this count rises;
   // counted only while one is open, and handed over as a number so
@@ -1115,6 +1116,7 @@ function App() {
                     onInspectSubagent={subagentUi.open}
                     onOpenFile={handleOpenFile}
                     onPreviewFile={handlePreviewFile}
+                    onOpenKanban={handleOpenKanban}
                     projectRoot={gitProject}
                     foldModes={foldModes}
                     collapseAfter={t.collapseAfter}
@@ -1287,6 +1289,7 @@ function App() {
           planMeta={planMeta}
           onClose={() => setPlanOpen(false)}
           onAbort={handleAbort}
+          foreground={!(bridgeOpen || historyOpen || gitOpen || (preview && preview.key === planKey) || rulesOpen || statsOpen || promptHistoryOpen || updater.open || closeConfirm)}
         />
       )}
 
