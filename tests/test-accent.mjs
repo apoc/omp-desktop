@@ -74,6 +74,22 @@ check("applyThemeTokens switches theme class and sets derived tokens only when a
   assert.deepEqual([...classes], ["theme-daylight"]);
   assert.equal(props.get("--accent"), "#ff7ac6");
   assert.equal(props.get("--accent-soft"), "rgba(255, 122, 198, 0.12)");
+  A.applyThemeTokens(root, "ivory", "#B85838");
+  assert.deepEqual([...classes], ["theme-ivory"]);
+  assert.equal(props.get("--accent-fg"), "#ffffff");
+  A.applyThemeTokens(root, "charcoal", "#8AF0C8");
+  assert.deepEqual([...classes], ["theme-charcoal"]);
+  assert.equal(props.size, 0, "matching computed accent leaves tokens unset");
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "#B85838" });
+  A.applyThemeTokens(root, "ivory", "#8AF0C8");
+  assert.equal(props.get("--accent-fg"), "#131313", "light custom accent picks dark ink for contrast");
+});
+
+check("contrastInk picks high-contrast foreground for light and dark accents", () => {
+  assert.equal(A.contrastInk("#B85838"), "#ffffff");
+  assert.equal(A.contrastInk("#8AF0C8"), "#131313");
+  assert.equal(A.contrastInk("#FFC56E"), "#131313");
+  assert.equal(A.contrastInk("not-a-hex"), null);
 });
 
 console.log(`accent: ${passed} checks passed`);
