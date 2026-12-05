@@ -126,17 +126,20 @@ const JobRow = React.memo(function JobRow({ msg, idx, highlighted, stream = fals
 // editor's send chord. `olderHistory` (the snapshot's, #85), `transcriptMax`
 // and `onLoadOlderHistory` drive the compacted-history row at the top.
 function ChatView({ messages, kanban, stream = false, isStreaming = false, planMode, annotations, onAnnotate, hoveredMsgIdx, onAskAnswer, onAskDialogAnswer, onAskFormAnswer, onConfirmAsk, onCancelAsk, onGrantApproval, onStopRetry, hasProjectPath, onInspectSubagent, onOpenFile, onPreviewFile, projectRoot, foldModes, collapseAfter, collapseOverrides, onToggleCollapse, followOutput = true, submitKey = "enter", olderHistory, transcriptMax = 0, onLoadOlderHistory }) {
-  const scrollRef      = React.useRef(null);
-  const padRef         = React.useRef(null);
-  const pinnedRef      = React.useRef(true);   // assume start pinned to bottom
-  const prevTopRef     = React.useRef(0);
-  const userScrollUntilRef = React.useRef(0);
-  const pointerDownRef = React.useRef(false);
-  const lastIdRef      = React.useRef(null);
-  const renderedRef    = React.useRef(false); // first transcript effect done
-  const followRef      = React.useRef(followOutput);
-  followRef.current = followOutput;
-  // Mirrors pinnedRef into render so the "Jump to latest" button can show —
+  const scrollRef = React.useRef(null);
+  const padRef    = React.useRef(null);
+  const scrollStateRef = React.useRef({
+    pinned: true,         // assume start pinned to bottom
+    prevTop: 0,
+    userScrollUntil: 0,
+    pointerDown: false,
+    lastId: null,
+    rendered: false,      // first transcript effect done
+    follow: followOutput,
+  });
+  const scrollState = scrollStateRef.current;
+  scrollState.follow = followOutput;
+  // Mirrors scrollState.pinned into render so "Jump to latest" can show —
   // scroll position itself must not force a re-render on every wheel tick.
   const [showJump, setShowJump] = React.useState(false);
   // While the user reads history: the last message shown when they left the
@@ -145,30 +148,30 @@ function ChatView({ messages, kanban, stream = false, isStreaming = false, planM
   const [collapseHorizon, setCollapseHorizon] = React.useState(null);
 
   const setPinned = (val) => {
-    pinnedRef.current = val;
+    scrollState.pinned = val;
     setShowJump(!val);
-    setCollapseHorizon(val ? null : lastIdRef.current);
+    setCollapseHorizon(val ? null : scrollState.lastId);
   };
 
   // Track real user scroll gestures so layout shifts (docked plan mount/hide,
   // composer resize, step-group collapse, async WebKit scroll clamping) never
   // falsely unpin a view that was stuck to the bottom.
   const markUserScroll = (ms = 600) => {
-    userScrollUntilRef.current = Math.max(userScrollUntilRef.current, performance.now() + ms);
+    scrollState.userScrollUntil = Math.max(scrollState.userScrollUntil, performance.now() + ms);
   };
   const hasUserScrollIntent = () =>
-    pointerDownRef.current || performance.now() < userScrollUntilRef.current;
+    scrollState.pointerDown || performance.now() < scrollState.userScrollUntil;
 
-  // Re-syncs prevTopRef after every programmatic scroll, or the next
+  // Re-syncs prevTop after every programmatic scroll, or the next
   // nextPinned call would misread it as a user scroll-up.
   const stickToBottom = (el) => {
     el.scrollTop = el.scrollHeight;
-    prevTopRef.current = el.scrollTop;
+    scrollState.prevTop = el.scrollTop;
   };
 
   const onWheelScroll = () => { markUserScroll(600); };
-  const onPointerScrollStart = () => { pointerDownRef.current = true; markUserScroll(600); };
-  const onTouchScrollStart = () => { pointerDownRef.current = true; markUserScroll(800); };
+  const onPointerScrollStart = () => { scrollState.pointerDown = true; markUserScroll(600); };
+  const onTouchScrollStart = () => { scrollState.pointerDown = true; markUserScroll(800); };
   const onTouchScrollMove = () => { markUserScroll(800); };
   const onKeyScroll = (e) => {
     if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "PageUp" || e.key === "PageDown" || e.key === "Home" || e.key === "End" || e.key === " ") {
@@ -178,8 +181,8 @@ function ChatView({ messages, kanban, stream = false, isStreaming = false, planM
 
   React.useEffect(() => {
     const onPointerEnd = () => {
-      if (!pointerDownRef.current) return;
-      pointerDownRef.current = false;
+      if (!scrollState.pointerDown) return;
+      scrollState.pointerDown = false;
       markUserScroll(300);
     };
     const onDocPointerDown = (e) => {
@@ -205,23 +208,23 @@ function ChatView({ messages, kanban, stream = false, isStreaming = false, planM
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    if (pinnedRef.current && !hasUserScrollIntent()) {
-      if (followRef.current) stickToBottom(el);
-      else prevTopRef.current = el.scrollTop;
+    if (scrollState.pinned && !hasUserScrollIntent()) {
+      if (scrollState.follow) stickToBottom(el);
+      else scrollState.prevTop = el.scrollTop;
       return;
     }
-    const pinned = _CV_nextPinned(pinnedRef.current, prevTopRef.current, el);
-    prevTopRef.current = el.scrollTop;
+    const pinned = _CV_nextPinned(scrollState.pinned, scrollState.prevTop, el);
+    scrollState.prevTop = el.scrollTop;
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
     const finalPinned = dist <= 1 ? true : pinned;
-    if (finalPinned !== pinnedRef.current) setPinned(finalPinned);
+    if (finalPinned !== scrollState.pinned) setPinned(finalPinned);
   };
 
   const jumpToLatest = () => {
     const el = scrollRef.current;
     if (!el) return;
-    pointerDownRef.current = false;
-    userScrollUntilRef.current = 0;
+    scrollState.pointerDown = false;
+    scrollState.userScrollUntil = 0;
     stickToBottom(el);
     setPinned(true);
   };
@@ -240,15 +243,15 @@ function ChatView({ messages, kanban, stream = false, isStreaming = false, planM
   React.useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const repin = !renderedRef.current || _CV_shouldRepin(lastIdRef.current, messages);
-    renderedRef.current = true;
-    lastIdRef.current = messages[messages.length - 1]?._id ?? null;
+    const repin = !scrollState.rendered || _CV_shouldRepin(scrollState.lastId, messages);
+    scrollState.rendered = true;
+    scrollState.lastId = messages[messages.length - 1]?._id ?? null;
     if (repin) {
-      pointerDownRef.current = false;
-      userScrollUntilRef.current = 0;
+      scrollState.pointerDown = false;
+      scrollState.userScrollUntil = 0;
     }
-    const next = _CV_afterOutput({ pinned: pinnedRef.current, follow: followRef.current, repin }, el);
-    if (next.pinned !== pinnedRef.current) setPinned(next.pinned);
+    const next = _CV_afterOutput({ pinned: scrollState.pinned, follow: scrollState.follow, repin }, el);
+    if (next.pinned !== scrollState.pinned) setPinned(next.pinned);
     if (next.stick) stickToBottom(el);
   }, [messages]);
 
@@ -261,9 +264,9 @@ function ChatView({ messages, kanban, stream = false, isStreaming = false, planM
     const pad = padRef.current;
     if (!el) return undefined;
     const ro = new ResizeObserver((entries) => {
-      if (!pinnedRef.current || hasUserScrollIntent()) return;
+      if (!scrollState.pinned || hasUserScrollIntent()) return;
       const viewportChanged = entries.some(entry => entry.target === el);
-      if (viewportChanged || followRef.current) stickToBottom(el);
+      if (viewportChanged || scrollState.follow) stickToBottom(el);
     });
     ro.observe(el);
     if (pad) ro.observe(pad);
@@ -338,7 +341,7 @@ function ChatView({ messages, kanban, stream = false, isStreaming = false, planM
   // Keep a pinned chat view stuck to the latest line synchronously when the
   // docked task card appears, grows, or auto-hides.
   React.useLayoutEffect(() => {
-    if (!stream || !pinnedRef.current || !scrollRef.current || hasUserScrollIntent()) return;
+    if (!stream || !scrollState.pinned || !scrollRef.current || hasUserScrollIntent()) return;
     stickToBottom(scrollRef.current);
   }, [stream, dockedTaskCount]);
   const _CV_InlinePlan = window.InlinePlan;
