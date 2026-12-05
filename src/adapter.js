@@ -279,7 +279,12 @@
     // args is a plain object; extract a display target from common arg names
     const args   = (typeof event.args === "object" && event.args !== null) ? event.args : {};
     const editPaths = tool === "edit" && typeof args.input === "string" ? _editInputPaths(args.input) : [];
+    const isSearchTool = tool === "search" || tool === "grep" || tool === "glob" || tool === "find";
+    const searchTarget = isSearchTool && (args.pattern || args.query)
+      ? ((args.pattern ?? args.query) + (args.path && args.path !== "." ? ` · ${args.path}` : ""))
+      : undefined;
     const target = (editPaths.length ? editPaths.join(", ") : undefined)
+                ?? searchTarget
                 ?? args.path ?? args.pattern ?? args.command ?? args.query
                 ?? args.expression ?? args.url
                 // omp's goal tool: the operation (create, get, complete…).
@@ -293,11 +298,16 @@
       ?? (target ? `${event.toolName} · ${target}` : (event.toolName ?? tool));
     return {
       kind: "tool", tool, title,
+      ...(event.intent ? { intent: String(event.intent).trim() } : {}),
       target: String(target),
       // One entry per file for the edit and write cards' open-in-git-browser
       // buttons.
       ...(tool === "edit" ? { targets: editPaths.length ? editPaths : (args.path ? [String(args.path)] : []) } : {}),
       ...(tool === "write" ? { targets: args.path ? [String(args.path)] : [] } : {}),
+      ...(tool === "todo" ? {
+        todoOp: typeof args.op === "string" ? args.op : "",
+        todoTask: typeof args.task === "string" ? args.task : "",
+      } : {}),
       summary: "",
       status: "running",
       duration: null,
@@ -376,6 +386,31 @@
     if (card.tool === "write") {
       const bytes = _resultText(event.result).match(/\bwrote (\d+) bytes\b/)?.[1];
       if (bytes) extra.bytes = Number(bytes);
+    }
+    if (card.tool === "wait") {
+      if (Array.isArray(details?.jobs) && details.jobs.length > 0) {
+        extra.waitJobs = details.jobs.map(j => ({
+          id: String(j.id ?? ""),
+          type: String(j.type ?? ""),
+          status: String(j.status ?? ""),
+          label: String(j.label ?? ""),
+        }));
+      }
+      const text = _resultText(event.result);
+      if (text) {
+        extra.output = _bashLines(text);
+        extra.outputText = text;
+      }
+    }
+    if (card.tool === "todo" && details) {
+      if (typeof details.op === "string" && details.op && !card.todoOp) extra.todoOp = details.op;
+      const tasks = Array.isArray(details.phases)
+        ? details.phases.flatMap(p => (Array.isArray(p.tasks) ? p.tasks : []))
+        : [];
+      if (tasks.length > 0) {
+        extra.todoTotal = tasks.length;
+        extra.todoDone = tasks.filter(t => t.status === "completed" || t.status === "abandoned").length;
+      }
     }
     if (card.tool === "task") {
       const progress = details?.progress ?? card.subagents ?? [];

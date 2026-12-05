@@ -14,6 +14,7 @@
 @import "./browser.css";
 @import "./widgets.css";
 @import "./overlays.css";
+@import "./chat-stream.css";
 @import "./lightbox.css";
 @import "./file-preview.css";
 @import "./settings.css";
