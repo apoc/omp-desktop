@@ -243,4 +243,12 @@ check("a streaming entry is left out, unless its message already ended in omp", 
   assert.equal(merged[1], ended[1]);
 });
 
+check("a live inline plan block survives a tab switch merge", () => {
+  const plan = { type: "plan", title: "Plan", phases: [{ id: "P1", label: "P1", tasks: [{ id: "P1-0", text: "Ship", status: "in_progress" }] }] };
+  const persisted = adapt([userMsg("go", 1), replyMsg("working", 2)]);
+  const live = [liveUser("go", 1), liveBubble("working", 2, { blocks: [{ type: "text", text: "working" }, plan] })];
+  const merged = mergeTranscript(live, persisted);
+  assert.deepEqual(Array.from(merged[1].blocks.filter(b => b.type === "plan")), [plan]);
+});
+
 console.log(`test-transcript-merge: ${passed} checks passed`);

@@ -242,7 +242,7 @@ check("voice controls start independently and retain stop and cancel actions", (
 // assertions concern snapshots and outcomes, not the bridge's internal maps.
 // `realTurnStatus` loads the real turn-status and session-title modules (the
 // background dot's tracker overlay); `htmlForm` replaces the form stub.
-function bridgeHarness({ realTurnStatus = false, htmlForm = null } = {}) {
+function bridgeHarness({ realTurnStatus = false, realAdapter = false, htmlForm = null } = {}) {
   const listeners = new Map(), journal = new Map(), commands = [], waiters = [];
   // A held unlisten: the listener stops dispatching at once but the teardown
   // await stays pending until the test releases it — a tab switch sitting in
@@ -282,6 +282,12 @@ function bridgeHarness({ realTurnStatus = false, htmlForm = null } = {}) {
   if (realTurnStatus) {
     new Function("window", readFileSync(join(root, "src/app/turn-status.js"), "utf8"))(w);
     new Function("window", readFileSync(join(root, "src/app/session-title.js"), "utf8"))(w);
+  }
+  if (realAdapter) {
+    new Function("window", readFileSync(join(root, "src/app/turn-status.js"), "utf8"))(w);
+    new Function("window", readFileSync(join(root, "src/app/transcript-merge.js"), "utf8"))(w);
+    new Function("window", readFileSync(join(root, "src/app/stream-delta.js"), "utf8"))(w);
+    new Function("window", readFileSync(join(root, "src/adapter.js"), "utf8"))(w);
   }
   // Use the real context builder; the fake transport only supplies omp data.
   new Function("window", readFileSync(join(root, "src/app/live-context.js"), "utf8"))(w);
@@ -1374,6 +1380,28 @@ await checkAsync("a new tab sends no set_auto_compaction or set_auto_retry frame
   await h.bridge.activateSession(b);
   assert.ok(h.commands.some(c => c.type === "get_state"));
   assert.deepEqual(h.commands.filter(c => /^set_auto_/.test(c.type)), []);
+});
+
+await checkAsync("tool_execution_end updates kanban, planMeta and inline plan for both `todo` and `todo_write`", async () => {
+  for (const toolName of ["todo", "todo_write"]) {
+    const h = bridgeHarness({ realAdapter: true });
+    const { a } = await twoTabs(h);
+    h.emit(a, { type: "message_start", message: { role: "assistant", timestamp: 100, content: [{ type: "text", text: "On it." }] } });
+    h.emit(a, { type: "message_end", message: { role: "assistant", timestamp: 100, stopReason: "toolUse", content: [{ type: "text", text: "On it." }] } });
+    h.emit(a, { type: "tool_execution_start", toolCallId: `tc-${toolName}`, toolName, args: {} });
+    h.emit(a, {
+      type: "tool_execution_end",
+      toolCallId: `tc-${toolName}`,
+      toolName,
+      result: { details: { phases: [{ name: "Phase 1", tasks: [{ content: `Task via ${toolName}`, status: "in_progress" }] }] } },
+    });
+    const snap = h.snapshot();
+    assert.equal(snap.kanban.length, 1, `${toolName} populates kanban`);
+    assert.equal(snap.kanban[0].tasks[0].text, `Task via ${toolName}`);
+    assert.ok(snap.planMeta, `${toolName} updates planMeta`);
+    const asst = snap.messages.find(m => m.kind === "assistant");
+    assert.ok(asst?.blocks?.some(b => b.type === "plan"), `${toolName} injects inline plan block`);
+  }
 });
 
 console.log(`test-live-voice: ${passed} checks passed`);

@@ -1289,6 +1289,7 @@ function App() {
           planMeta={planMeta}
           onClose={() => setPlanOpen(false)}
           onAbort={handleAbort}
+          foreground={!(bridgeOpen || historyOpen || gitOpen || (preview && preview.key === planKey) || rulesOpen || statsOpen || promptHistoryOpen || updater.open || closeConfirm)}
         />
       )}
 
