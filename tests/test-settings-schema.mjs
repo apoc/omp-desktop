@@ -263,12 +263,12 @@ check("auto-compaction and retry are custom rows over omp's config: searchable, 
 
 check("ivory (light) and charcoal (dark) themes register with their default accent", () => {
   const byId = new Map(S.THEMES.map(t => [t.id, t]));
-  assert.deepEqual(byId.get("ivory"), { id: "ivory", tone: "light", accent: "#C6613F" });
-  assert.deepEqual(byId.get("charcoal"), { id: "charcoal", tone: "dark", accent: "#C6613F" });
-  assert.equal(S.themeAccent("ivory"), "#C6613F");
-  assert.equal(S.themeAccent("charcoal"), "#C6613F");
-  assert.ok(!S.isModified(row("accent"), vals({ theme: "ivory", accent: "#c6613f" })));
-  assert.ok(!S.isModified(row("accent"), vals({ theme: "charcoal", accent: "#c6613f" })));
+  assert.deepEqual(byId.get("ivory"), { id: "ivory", tone: "light", accent: "#B85838" });
+  assert.deepEqual(byId.get("charcoal"), { id: "charcoal", tone: "dark", accent: "#B85838" });
+  assert.equal(S.themeAccent("ivory"), "#B85838");
+  assert.equal(S.themeAccent("charcoal"), "#B85838");
+  assert.ok(!S.isModified(row("accent"), vals({ theme: "ivory", accent: "#b85838" })));
+  assert.ok(!S.isModified(row("accent"), vals({ theme: "charcoal", accent: "#b85838" })));
 });
 
 console.log(`test-settings-schema: ${passed} checks passed`);

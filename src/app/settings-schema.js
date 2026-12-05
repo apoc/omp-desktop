@@ -25,8 +25,8 @@
     { id: "aurora", tone: "dark", accent: "#8AF0C8" },
     { id: "phosphor", tone: "dark", accent: "#C4FF3F" },
     { id: "daylight", tone: "light", accent: "#1F8A5B" },
-    { id: "ivory", tone: "light", accent: "#C6613F" },
-    { id: "charcoal", tone: "dark", accent: "#C6613F" },
+    { id: "ivory", tone: "light", accent: "#B85838" },
+    { id: "charcoal", tone: "dark", accent: "#B85838" },
   ]);
   const ACCENTS = Object.freeze(["#8AF0C8", "#6EE7FF", "#FF7AC6", "#FFC56E", "#B59BFF", "#C4FF3F"]);
   /** The accent a theme ships with; picking the theme resets to it. */
