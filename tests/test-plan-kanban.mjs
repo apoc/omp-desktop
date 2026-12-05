@@ -68,16 +68,15 @@ function findAll(tree, match, out = []) {
 
 const sampleKanban = [{ id: "p1", label: "Phase 1", tasks: [{ id: "t1", text: "Run checks", status: "in_progress" }] }];
 
-check("Escape closes PlanKanban when foreground, and respects IME / defaultPrevented", () => {
+check("Escape closes PlanKanban when foreground (even after keymap preventDefault) and ignores IME", () => {
   let closed = 0;
   const k = mountKanban({ kanban: sampleKanban, planMeta: {}, onClose: () => closed++, onAbort: () => {}, foreground: true });
   let prevented = false;
   k.press({ key: "Escape", isComposing: true, defaultPrevented: false, preventDefault: () => { prevented = true; } });
   assert.equal(closed, 0, "IME Escape ignored");
+  // useKeymapDispatch calls preventDefault() on Escape before bailing out for overlays.
   k.press({ key: "Escape", isComposing: false, defaultPrevented: true, preventDefault: () => { prevented = true; } });
-  assert.equal(closed, 0, "already-handled Escape ignored");
-  k.press({ key: "Escape", isComposing: false, defaultPrevented: false, preventDefault: () => { prevented = true; } });
-  assert.equal(closed, 1);
+  assert.equal(closed, 1, "still closes when keymap pre-prevented Escape");
   assert.equal(prevented, true);
   k.unmount();
   k.press({ key: "Escape", isComposing: false, defaultPrevented: false, preventDefault: () => {} });

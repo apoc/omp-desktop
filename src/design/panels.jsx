@@ -29,7 +29,10 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort, foreground = true }) {
   React.useEffect(() => {
     if (!foreground) return undefined;
     const onKey = (e) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) {
+      // Do not check `e.defaultPrevented`: useKeymapDispatch calls
+      // preventDefault() on Escape before its app.interrupt handler bails out
+      // for open overlays. `foreground` ensures only the topmost overlay closes.
+      if (e.key === "Escape" && !e.isComposing) {
         e.preventDefault();
         onClose?.();
       }
