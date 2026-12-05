@@ -24,15 +24,19 @@ function PhasePill({ phase }) {
 }
 
 // ── Plan kanban ───────────────────────────────────────────────────────
-function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
+function PlanKanban({ kanban, planMeta, onClose, onAbort, foreground = true }) {
   window.OMP_I18N.useLocale();
   React.useEffect(() => {
+    if (!foreground) return undefined;
     const onKey = (e) => {
-      if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); onClose?.(); }
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) {
+        e.preventDefault();
+        onClose?.();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, foreground]);
 
   const total  = kanban.reduce((n, c) => n + c.tasks.length, 0);
   const done   = kanban.reduce((n, c) => n + c.tasks.filter(t => t.status === "done").length, 0);
