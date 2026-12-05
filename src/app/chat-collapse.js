@@ -111,16 +111,18 @@
 
   // A tool card "folded" still shows: running output, an edit's diff (what
   // changed is the point of the card), a failed call (omp's `isError`).
-  // With `liveOpen` (the stream message style), thinking that is still
-  // streaming stays open too, and settled edits fold to a single summary row
-  // ("Edited file.js +N -M") that expands on click.
-  const keepsOpen = (m, liveOpen) => (m.kind === "tool" && (isLive(m) || (!liveOpen && m.tool === "edit") || !!m.isError))
-    || (liveOpen && isLive(m));
+  // With `liveOpen` (the stream message style), settled edits fold to a single
+  // summary row ("Edited file.js +N -M") that expands on click, and thinking
+  // blocks default to folded (including while streaming) unless the user picks
+  // "open" or clicks to expand one.
+  const keepsOpen = (m, liveOpen) =>
+    m.kind === "tool" && (isLive(m) || (!liveOpen && m.tool === "edit") || !!m.isError);
 
   // Whether a block with a toggle starts collapsed under `mode`; `aged`:
   // enough newer blocks follow it.
   function _collapsedBy(mode, m, lines, aged, liveOpen) {
     if (mode === "open") return false;
+    if (liveOpen && m.kind === "assistant") return true;
     if (mode === "folded") return !keepsOpen(m, liveOpen);
     return aged && lines > SHORT_LINES && !isLive(m);
   }
@@ -136,7 +138,9 @@
    *    older ones, so nothing collapses under the reader. Null when the
    *    view follows the latest message, or when that message is gone.
    *  - `hidden(msg)`: messages the chat does not render.
-   *  - `liveOpen`: "folded" keeps a still-streaming block open as well. */
+   *  - `liveOpen`: stream message style — folds thinking blocks by default
+   *    (including while streaming, unless mode is "open") and folds settled
+   *    edits / short tools to one-line expandable rows. */
   function collapseStates(messages, { thinking = "auto", tool = "auto", after, overrides = NO_OVERRIDES, horizonId = null, hidden = () => false, liveOpen = false } = {}) {
     const wait = clampAfter(after);
     let horizon = messages.length - 1;

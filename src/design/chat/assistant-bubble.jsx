@@ -202,7 +202,7 @@ function _AB_Retries({ retries: r }) {
 // when it is too short to collapse (app/chat-collapse.js).
 function AssistantBubble({ msg, idx, highlighted, annotable, annotations, onAnnotate, thoughtCollapsed, onToggleCollapse, stream = false }) {
   window.OMP_I18N.useLocale();
-  const [localThoughtCollapsed, setLocalThoughtCollapsed] = React.useState(false);
+  const [localThoughtCollapsed, setLocalThoughtCollapsed] = React.useState(true);
   // A failed request has no text of its own; its copy is the provider's error.
   const copyText = msg.streaming ? "" : (_messageText(msg) || msg.failure?.raw || "");
   const streamThoughtCollapsed = thoughtCollapsed !== undefined ? thoughtCollapsed : localThoughtCollapsed;

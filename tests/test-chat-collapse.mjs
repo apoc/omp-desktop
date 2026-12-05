@@ -118,16 +118,19 @@ check("folded thinking starts collapsed, even while the reply streams", () => {
   assert.deepEqual(C.collapseStates(msgs, { thinking: "folded", after: 30 }), { 1: true, 2: true });
 });
 
-check("liveOpen: folded thinking stays open while the reply streams, then folds", () => {
+check("liveOpen: stream thinking blocks default to folded (even while streaming or in auto) unless open or overridden", () => {
   const msgs = [think(1), think(2, { streaming: true })];
-  assert.deepEqual(C.collapseStates(msgs, { thinking: "folded", after: 30, liveOpen: true }), { 1: true, 2: false });
-  assert.deepEqual(C.collapseStates([think(1), think(2)], { thinking: "folded", after: 30, liveOpen: true }), { 1: true, 2: true });
+  assert.deepEqual(C.collapseStates(msgs, { thinking: "folded", after: 30, liveOpen: true }), { 1: true, 2: true });
+  assert.deepEqual(C.collapseStates(msgs, { thinking: "auto", after: 30, liveOpen: true }), { 1: true, 2: true });
+  assert.deepEqual(C.collapseStates(msgs, { thinking: "auto", after: 30, liveOpen: true, overrides: { 2: false } }), { 1: true, 2: false });
+  assert.deepEqual(C.collapseStates(msgs, { thinking: "open", after: 30, liveOpen: true }), { 1: false, 2: false });
 });
 
-check("liveOpen: short thinking blocks also get a collapse state without aging others", () => {
+check("liveOpen: short thinking blocks also default to folded without aging others", () => {
   const shortThink = { _id: 1, kind: "assistant", thought: "**Checking status**", streaming: false };
   const liveShort = { _id: 2, kind: "assistant", thought: "**Running**", streaming: true };
-  assert.deepEqual(C.collapseStates([shortThink, liveShort], { thinking: "folded", after: 30, liveOpen: true }), { 1: true, 2: false });
+  assert.deepEqual(C.collapseStates([shortThink, liveShort], { thinking: "folded", after: 30, liveOpen: true }), { 1: true, 2: true });
+  assert.deepEqual(C.collapseStates([shortThink, liveShort], { thinking: "auto", after: 30, liveOpen: true }), { 1: true, 2: true });
   // Without liveOpen, short thinking blocks remain unmanaged (upstream behaviour).
   assert.deepEqual(C.collapseStates([shortThink, liveShort], { thinking: "folded", after: 30 }), {});
 });
