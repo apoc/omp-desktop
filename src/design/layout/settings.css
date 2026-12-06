@@ -69,7 +69,7 @@
   position: absolute; top: 3px; right: 2px;
   min-width: 15px; height: 15px; padding: 0 4px; border-radius: var(--r-pill);
   display: grid; place-items: center;
-  background: color-mix(in oklab, var(--accent) 80%, var(--bg-elevated)); color: var(--bg-app);
+  background: var(--accent); color: var(--accent-fg);
   font-family: var(--font-mono); font-size: var(--d-text-xs); font-weight: 700; line-height: 1;
 }
 .st-badge.mod { background: transparent; border: 1px solid var(--line-bright); color: var(--fg-3); font-weight: 600; }

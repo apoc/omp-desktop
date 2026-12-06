@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Two more themes, `ivory` (light, neutral off-white with a clay accent) and `charcoal` (dark neutral with the same accent), in Settings → Appearance (#95).
+
+### Fixed
+
+- The primary button's text was unreadable on Daylight while hovered.
+- A custom accent colour now picks readable text for primary buttons and the other accent fills (the current-branch label, annotation markers, ask ticks, the Settings search badges, the phone's steer button) in every theme, instead of keeping the theme's own.
+
 ## [0.16.0] - 2026-11-29
 
 ### Added

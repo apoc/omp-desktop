@@ -45,7 +45,7 @@ button { min-height: 44px; }
 .remote-composer { flex: none; display: flex; align-items: flex-end; gap: .5rem; background: var(--bg-app); border-top: 1px solid var(--line); padding: .5rem calc(.75rem + env(safe-area-inset-right)) calc(.5rem + env(safe-area-inset-bottom)) calc(.75rem + env(safe-area-inset-left)); }
 .remote-composer .composer-field { flex: 1; min-width: 0; box-sizing: border-box; min-height: 36px; max-height: 7.75rem; resize: none; overflow-y: auto; margin: 0; background: var(--bg-input); border: 1px solid var(--line); border-radius: 18px; padding: 7px .9rem; color: var(--fg); font: inherit; font-size: 16px; line-height: 1.35; }
 .remote-composer .composer-btn { flex: none; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--bg-active); color: var(--fg); font-size: 1.25rem; line-height: 1; }
-.remote-composer .composer-btn.steer { background: var(--accent); color: var(--bg-app); }
+.remote-composer .composer-btn.steer { background: var(--accent); color: var(--accent-fg); }
 .remote-composer .composer-btn.stop { background: var(--rose); color: var(--bg-app); }
 .remote-composer .composer-btn:disabled { opacity: .45; }
 #app input, #app textarea { font-size: 16px; }

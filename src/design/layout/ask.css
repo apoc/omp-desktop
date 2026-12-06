@@ -279,7 +279,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: var(--bg-window);
+  color: var(--accent-fg);
 }
 .ask-mark.box { border-radius: 4px; }
 /* The ask dialog (chat/ask-dialog.jsx) marks its picks with `.selected` alone;

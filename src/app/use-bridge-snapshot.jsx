@@ -61,8 +61,8 @@ function useThemeEffect(t, projectPath) {
     root.classList.add(`density-${t.density}`);
     if (t.monoChat) root.classList.add("mono-chat");
     else            root.classList.remove("mono-chat");
-    // The accent override and its three derived tokens (app/accent.js), so
-    // focus rings, glows and the xterm selection follow it. Cleared first:
+    // The accent override and its derived tokens (app/accent.js): focus rings,
+    // glows, the xterm selection and text on the accent follow it. Cleared first:
     // an accent equal to the theme's own keeps the theme's hand-tuned set.
     // A project's own theme/accent wins for the tab that is rendered
     // (app/project-appearance.js); the global pair is the fallback.

@@ -12,6 +12,8 @@
   border-right: 1px solid var(--line);
   background: var(--bg-window);
 }
+/* Ivory / Charcoal: the sidebar sits on the app colour. */
+.theme-ivory .project-sidebar, .theme-charcoal .project-sidebar { background: var(--bg-app); }
 .psb-head {
   display: flex; align-items: center;
   height: 30px; padding: 0 12px; flex: none;

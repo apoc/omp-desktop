@@ -56,6 +56,8 @@
 
   --accent: #8AF0C8;            /* liquid mint */
   --accent-deep: #2BD49A;
+  --accent-fg: #06241B;         /* ink on --accent (primary buttons, head ref) */
+  --accent-deep-fg: #06241B;
   --accent-soft: rgba(138, 240, 200, 0.12);
   --accent-glow: rgba(138, 240, 200, 0.45);
 
@@ -104,6 +106,8 @@
 
   --accent: #C4FF3F;
   --accent-deep: #9DE21A;
+  --accent-fg: #001000;
+  --accent-deep-fg: #06241B;
   --accent-soft: rgba(196, 255, 63, 0.14);
   --accent-glow: rgba(196, 255, 63, 0.5);
 
@@ -152,6 +156,8 @@
 
   --accent: #1F8A5B;
   --accent-deep: #145C3D;
+  --accent-fg: #FAF7EF;
+  --accent-deep-fg: #FAF7EF;
   --accent-soft: rgba(31, 138, 91, 0.12);
   --accent-glow: rgba(31, 138, 91, 0.4);
 
@@ -198,6 +204,7 @@
   --accent: #B85838;
   --accent-deep: #A34D30;
   --accent-fg: #FFFFFF;
+  --accent-deep-fg: #FFFFFF;
   --accent-soft: rgba(184, 88, 56, 0.12);
   --accent-glow: rgba(184, 88, 56, 0.40);
   --magenta: #B8508A;
@@ -243,6 +250,7 @@
   --accent: #B85838;
   --accent-deep: #A34D30;
   --accent-fg: #FFFFFF;
+  --accent-deep-fg: #FFFFFF;
   --accent-soft: rgba(184, 88, 56, 0.14);
   --accent-glow: rgba(184, 88, 56, 0.45);
   --magenta: #E08AB8;
@@ -335,6 +343,8 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
   mix-blend-mode: overlay;
   pointer-events: none;
 }
+/* Ivory / Charcoal: flat background, no aurora wash. */
+.theme-ivory .app-backdrop, .theme-charcoal .app-backdrop { background: var(--bg-app); }
 
 /* ── Phosphor scan-line treatment ─────────────────────────────────────── */
 .theme-phosphor .scanlines::before {
@@ -506,21 +516,11 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 .btn.ghost { color: var(--fg-3); }
 .btn.primary {
   background: var(--accent);
-  color: #06241B;
+  color: var(--accent-fg);
   border-color: var(--accent);
   font-weight: 600;
 }
-.theme-phosphor .btn.primary { color: #001000; }
-.theme-daylight .btn.primary { color: #FAF7EF; }
-
-/* Ivory / Charcoal: flat background (no aurora wash), a slightly deeper
-   sidebar, and white text on the clay primary button (hover included). */
-.theme-ivory .app-backdrop, .theme-charcoal .app-backdrop { background: var(--bg-app); }
-.theme-ivory .project-sidebar, .theme-charcoal .project-sidebar { background: var(--bg-app); }
-.theme-ivory .btn.primary, .theme-charcoal .btn.primary,
-.theme-ivory .btn.primary:hover, .theme-charcoal .btn.primary:hover { color: var(--accent-fg, #FFFFFF); }
-
-.btn.primary:hover { background: var(--accent-deep); border-color: var(--accent-deep); color: #06241B; }
+.btn.primary:hover { background: var(--accent-deep); border-color: var(--accent-deep); color: var(--accent-deep-fg); }
 .btn.outlined { border-color: var(--line); }
 .btn.outlined:hover { border-color: var(--line-bright); }
 .btn.icon {
