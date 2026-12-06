@@ -276,6 +276,7 @@ function App() {
   const handlePreviewFile = React.useCallback(
     target => setPreview({ key: planKey, target }), [planKey]);
   const closePreview = React.useCallback(() => setPreview(null), []);
+  const handleOpenKanban = React.useCallback(() => setPlanOpen(true), []);
   const previewToGit = React.useCallback(path => { setPreview(null); handleOpenFile(path); }, [handleOpenFile]);
   // The git browser and the files panel refetch when this count rises;
   // counted only while one is open, and handed over as a number so
@@ -442,6 +443,11 @@ function App() {
   const subagentList = React.useMemo(() => window.OMP_SUBAGENTS.listAgents(subagents), [subagents]);
 
   const updater = useUpdater({ bridge, autoCheck: t.updateCheck ?? true, skipped: t.skippedUpdate, setTweak });
+
+  // Overlays drawn above the chat and the kanban that handle Escape themselves;
+  // file preview, confirm-close and the image lightbox stop Escape in the
+  // window capture phase.
+  const overlayOpen = bridgeOpen || historyOpen || gitOpen || rulesOpen || statsOpen || promptHistoryOpen || updater.open;
 
   // The files panel (app/use-file-comments.jsx): per-tab explain / comment
   // marks on project files, sent with the next message like the browser's
@@ -888,7 +894,7 @@ function App() {
     "app.interrupt":           () => {
       // Only abort when no overlay is open (overlays handle Escape themselves),
       // and never from the Settings page, which covers the chat.
-      if (stab.active || bridgeOpen || historyOpen || gitOpen || rulesOpen || statsOpen || promptHistoryOpen || planOpen || updater.open) return;
+      if (stab.active || planOpen || overlayOpen) return;
       if (streaming) handleAbort();
     },
     "app.thinking.cycle":      cycleThinking,
@@ -1115,6 +1121,7 @@ function App() {
                     onInspectSubagent={subagentUi.open}
                     onOpenFile={handleOpenFile}
                     onPreviewFile={handlePreviewFile}
+                    onOpenKanban={handleOpenKanban}
                     projectRoot={gitProject}
                     foldModes={foldModes}
                     collapseAfter={t.collapseAfter}
@@ -1287,6 +1294,7 @@ function App() {
           planMeta={planMeta}
           onClose={() => setPlanOpen(false)}
           onAbort={handleAbort}
+          foreground={!overlayOpen}
         />
       )}
 

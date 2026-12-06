@@ -465,6 +465,8 @@ window.OMP_I18N.add("zh", {
   "auto-continue": "自动继续",
   "· your message becomes the goal; the agent works toward it until it calls it done": "· 你的下一条消息会成为目标；智能体会持续朝它工作，直到认为完成",
   "Drop this goal? Its token usage stays in the session log.": "放弃此目标？其 token 用量仍会保留在会话日志中。",
+  "executing plan": "正在执行计划",
+  "plan complete": "计划已完成",
   "plan complete ·": "计划完成 ·",
   "agent is executing the plan": "智能体正在执行计划",
   "risks": "风险",

@@ -1,6 +1,7 @@
 /* ═════════════════════════════════════════════════════════════════════
    panels.jsx — Kanban execution surface (running → done)
-   Opened after plan approval; populated by agent's todo_write tool.
+   Opened after plan approval; populated by the agent's todo tool
+   (`todo_write` before omp 19).
    ═════════════════════════════════════════════════════════════════════ */
 
 const { Icon, TOOL_META } = window;
@@ -18,13 +19,34 @@ function PhasePill({ phase }) {
       borderColor: `color-mix(in oklab, ${m.color} 35%, var(--line))`,
       background:  `color-mix(in oklab, ${m.color} 12%, transparent)`,
     }}>
-      <Icon name={m.icon} size={9} color={m.color} /> {m.label}
+      <Icon name={m.icon} size={9} color={m.color} /> {OMP_TR(m.label)}
     </span>
   );
 }
 
 // ── Plan kanban ───────────────────────────────────────────────────────
-function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
+function PlanKanban({ kanban, planMeta, onClose, onAbort, foreground }) {
+  const rootRef = React.useRef(null);
+  // The kanban takes focus, so keys target it (the Settings page ignores
+  // keys aimed outside it); on close the focus goes back where it was.
+  window.useModalFocus(rootRef);
+
+  // Escape closes the kanban unless something already handled the key or
+  // an overlay stacked above it is open (`foreground`, app-live.jsx).
+  // On document, bubble phase: after the dialog's own handlers, before the
+  // window keymap (use-keymap.jsx), which prevents Escape for
+  // `app.interrupt` and skips an already prevented one, so no turn aborts.
+  React.useEffect(() => {
+    if (!foreground) return undefined;
+    const onKey = e => {
+      if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose, foreground]);
+
   const total  = kanban.reduce((n, c) => n + c.tasks.length, 0);
   const done   = kanban.reduce((n, c) => n + c.tasks.filter(t => t.status === "done").length, 0);
   const inProg = kanban.reduce((n, c) => n + c.tasks.filter(t => t.status === "in_progress").length, 0);
@@ -35,7 +57,7 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
 
   return (
     <div className="kanban-scrim" onClick={onClose}>
-      <div className="kanban slide-in" onClick={e => e.stopPropagation()}>
+      <div className="kanban slide-in" ref={rootRef} tabIndex={-1} onClick={e => e.stopPropagation()}>
 
         {/* Header */}
         <div className="kanban-head">
@@ -43,7 +65,7 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Icon name="plan" size={16} color="var(--accent)" />
               <span style={{ fontSize: "var(--d-text-lg)", fontWeight: 600 }}>
-                {phase === "done" ? "plan complete" : "executing plan"}
+                {phase === "done" ? OMP_TR("plan complete") : OMP_TR("executing plan")}
               </span>
               <PhasePill phase={phase} />
               <span className="chip muted mono">
@@ -83,7 +105,8 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
         </div>
 
         {/* Columns */}
-        <div className="kanban-cols">
+        <div className="kanban-cols"
+          style={kanban.length > 0 && kanban.length < 3 ? { gridTemplateColumns: `repeat(${kanban.length}, 1fr)` } : undefined}>
           {kanban.length > 0
             ? kanban.map((col, idx) => (
                 <KanbanCol key={col.id} col={col} idx={idx} mode={phase} />
@@ -105,6 +128,7 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort }) {
               <button className="btn danger" onClick={onAbort}>
                 <Icon name="stop" size={10} /> {OMP_TR("abort")}
               </button>
+              <button className="btn outlined" onClick={onClose}>{OMP_TR("close")}</button>
             </>
           )}
           {phase === "done" && (
