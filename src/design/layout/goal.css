@@ -9,7 +9,7 @@
 .composer-pill.goal-pill.on { border-color: color-mix(in oklab, var(--lilac) 50%, var(--line)); background: color-mix(in oklab, var(--lilac) 12%, transparent); }
 .composer-pill:disabled { opacity: .45; cursor: default; }
 .composer-pill:disabled:hover { border-color: var(--line); background: var(--bg-elevated); }
-.btn.primary.goal-start { background: var(--lilac); border-color: var(--lilac); }
+.btn.primary.goal-start { background: var(--lilac); border-color: var(--lilac); color: var(--bg-window); }
 
 /* ── Strip ─────────────────────────────────────────────────────────── */
 .goal-strip { display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 8px; font-size: var(--d-text-sm); }

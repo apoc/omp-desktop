@@ -123,15 +123,14 @@
 }
 
 /* ── Annotations ───────────────────────────────────────────────────── */
-/* On the accent, text takes the window colour (as accent-filled buttons
-   do): it follows the theme, as `.btn.primary`'s per-theme overrides do. */
+/* The marker is drawn on the accent: its number takes the accent's ink. */
 .browser-marker {
   position: absolute; z-index: 1;
   display: flex; align-items: center; justify-content: center;
   width: 1rem; height: 1rem;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: var(--accent); color: var(--bg-window);
+  background: var(--accent); color: var(--accent-fg);
   font-size: var(--d-text-xs); font-weight: 600;
   pointer-events: none;
 }

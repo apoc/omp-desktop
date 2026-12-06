@@ -138,6 +138,7 @@ class Element {
       remove: c => classes.delete(c),
       toggle: (c, force) => { if (force) classes.add(c); else classes.delete(c); },
       contains: c => classes.has(c),
+      [Symbol.iterator]: () => classes.values(),
     };
   }
   set textContent(value) { this._text = String(value); this.children = []; }
