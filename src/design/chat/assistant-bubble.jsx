@@ -12,7 +12,7 @@ function InlinePlan({ plan, onOpenKanban }) {
         <span style={{ color: "var(--fg-2)", fontWeight: 600 }}>{plan.title}</span>
         <span className="chip muted">{plan.phases.reduce((n, p) => n + p.tasks.length, 0)} {OMP_TR("tasks")}</span>
         <div style={{ flex: 1 }} />
-        <button type="button" className="btn ghost" style={{ height: 22 }} onClick={() => onOpenKanban?.()}>{OMP_TR("open kanban →")}</button>
+        <button className="btn ghost" style={{ height: 22 }} onClick={onOpenKanban}>{OMP_TR("open kanban →")}</button>
       </div>
       <div className="inline-plan-body">
         {plan.phases.map((ph) => (

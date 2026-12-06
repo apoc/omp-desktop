@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The primary button's text was unreadable on Daylight while hovered.
 - A custom accent colour now picks readable text for primary buttons and the other accent fills (the current-branch label, annotation markers, ask ticks, the Settings search badges, the phone's steer button) in every theme, instead of keeping the theme's own.
+- With omp 19, which renamed its `todo_write` tool to `todo`, the agent's todo list fills the kanban and shows as a plan in the chat again, and an approved plan asks the agent to use its todo tool; older omp releases keep working (#96).
+- The plan's “open kanban →” button in the chat now opens the kanban. The kanban closes with Escape when nothing is open in front of it, without stopping the running turn, and with a Close button next to Abort while the plan runs. A plan with one or two phases spans the kanban's full width, and its title and phase badge are translated in Chinese (#96).
+- A plan shown in the chat no longer disappears after switching to another tab and back (#96).
 
 ## [0.16.0] - 2026-11-29
 

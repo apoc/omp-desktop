@@ -1,6 +1,7 @@
 /* ═════════════════════════════════════════════════════════════════════
    panels.jsx — Kanban execution surface (running → done)
-   Opened after plan approval; populated by agent's todo_write tool.
+   Opened after plan approval; populated by the agent's todo tool
+   (`todo_write` before omp 19).
    ═════════════════════════════════════════════════════════════════════ */
 
 const { Icon, TOOL_META } = window;
@@ -24,21 +25,26 @@ function PhasePill({ phase }) {
 }
 
 // ── Plan kanban ───────────────────────────────────────────────────────
-function PlanKanban({ kanban, planMeta, onClose, onAbort, foreground = true }) {
-  window.OMP_I18N.useLocale();
+function PlanKanban({ kanban, planMeta, onClose, onAbort, foreground }) {
+  const rootRef = React.useRef(null);
+  // The kanban takes focus, so keys target it (the Settings page ignores
+  // keys aimed outside it); on close the focus goes back where it was.
+  window.useModalFocus(rootRef);
+
+  // Escape closes the kanban unless something already handled the key or
+  // an overlay stacked above it is open (`foreground`, app-live.jsx).
+  // On document, bubble phase: after the dialog's own handlers, before the
+  // window keymap (use-keymap.jsx), which prevents Escape for
+  // `app.interrupt` and skips an already prevented one, so no turn aborts.
   React.useEffect(() => {
     if (!foreground) return undefined;
-    const onKey = (e) => {
-      // Do not check `e.defaultPrevented`: useKeymapDispatch calls
-      // preventDefault() on Escape before its app.interrupt handler bails out
-      // for open overlays. `foreground` ensures only the topmost overlay closes.
-      if (e.key === "Escape" && !e.isComposing) {
-        e.preventDefault();
-        onClose?.();
-      }
+    const onKey = e => {
+      if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [onClose, foreground]);
 
   const total  = kanban.reduce((n, c) => n + c.tasks.length, 0);
@@ -51,7 +57,7 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort, foreground = true }) {
 
   return (
     <div className="kanban-scrim" onClick={onClose}>
-      <div className="kanban slide-in" onClick={e => e.stopPropagation()}>
+      <div className="kanban slide-in" ref={rootRef} tabIndex={-1} onClick={e => e.stopPropagation()}>
 
         {/* Header */}
         <div className="kanban-head">
@@ -73,7 +79,7 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort, foreground = true }) {
               </div>
             )}
           </div>
-          <button type="button" className="btn ghost icon" onClick={onClose} title={OMP_TR("close (esc)")}>
+          <button className="btn ghost icon" onClick={onClose} title={OMP_TR("close (esc)")}>
             <Icon name="close" size={11} />
           </button>
         </div>
@@ -119,10 +125,10 @@ function PlanKanban({ kanban, planMeta, onClose, onAbort, foreground = true }) {
             <>
               <span style={{ color: "var(--fg-4)" }}>{OMP_TR("agent is executing the plan")}</span>
               <div style={{ flex: 1 }} />
-              <button type="button" className="btn danger" onClick={onAbort}>
+              <button className="btn danger" onClick={onAbort}>
                 <Icon name="stop" size={10} /> {OMP_TR("abort")}
               </button>
-              <button type="button" className="btn outlined" onClick={onClose}>{OMP_TR("close")}</button>
+              <button className="btn outlined" onClick={onClose}>{OMP_TR("close")}</button>
             </>
           )}
           {phase === "done" && (

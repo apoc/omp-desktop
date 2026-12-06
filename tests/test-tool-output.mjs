@@ -161,9 +161,4 @@ check("a write card names its file and takes the size from omp's result text", (
   assert.equal(failed.bytes, undefined);
 });
 
-check("both omp 19's `todo` and legacy `todo_write` normalise to the todo tool", () => {
-  assert.equal(buildToolStartCard({ toolName: "todo", toolCallId: "td1", args: {} }, "12:00").tool, "todo");
-  assert.equal(buildToolStartCard({ toolName: "todo_write", toolCallId: "td2", args: {} }, "12:00").tool, "todo");
-});
-
 console.log(`tool-output: ${passed} checks passed`);

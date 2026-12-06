@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Regression script for src/design/panels.jsx — PlanKanban Escape dismissal
-// (foreground-only), running-state Close footer action, and 1-2 column width.
+// against the real window keymap (src/app/use-keymap.jsx), the running-state
+// Close footer action, and the 1-2 column width.
 // Run: node tests/test-plan-kanban.mjs
 
 import assert from "node:assert/strict";
@@ -12,7 +13,9 @@ import { runInNewContext } from "node:vm";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const Babel = createRequire(import.meta.url)(join(root, "src/babel.min.js"));
-const code = Babel.transform(readFileSync(join(root, "src/design/panels.jsx"), "utf8"), { presets: ["react"] }).code;
+const compile = rel => Babel.transform(readFileSync(join(root, rel), "utf8"), { presets: ["react"] }).code;
+const panelsCode = compile("src/design/panels.jsx");
+const keymapCode = compile("src/app/use-keymap.jsx");
 
 let passed = 0;
 function check(label, fn) {
@@ -25,37 +28,83 @@ function check(label, fn) {
   passed++;
 }
 
-function mountKanban(initialProps) {
-  const listeners = new Map();
-  let cleanup = null;
+// keydown listeners of `document` and `window` (bubble and capture); `press`
+// delivers one event in DOM order: window capture → document → window bubble.
+function makeDom() {
+  const target = () => {
+    const sets = { bubble: new Set(), capture: new Set() };
+    const phase = opts => (opts === true || opts?.capture ? sets.capture : sets.bubble);
+    return {
+      sets,
+      addEventListener(type, fn, opts) { if (type === "keydown") phase(opts).add(fn); },
+      removeEventListener(type, fn, opts) { if (type === "keydown") phase(opts).delete(fn); },
+    };
+  };
+  const doc = target();
+  const win = target();
+  const press = (init = {}) => {
+    const ev = {
+      key: "Escape", isComposing: false, repeat: false, target: {}, defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+      ...init,
+    };
+    for (const fn of [...win.sets.capture, ...doc.sets.bubble, ...win.sets.bubble]) fn(ev);
+    return ev;
+  };
+  return { doc, win, press };
+}
+
+// One component instance: hooks by call order; effects re-run on each render.
+function makeReact() {
+  let slots = [];
+  let i = 0;
   const React = {
     Fragment: "fragment",
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    useRef(init) { const s = i++; return (slots[s] ??= { current: init }); },
     useEffect(fn) {
-      if (cleanup) { cleanup(); cleanup = null; }
+      const s = i++;
+      slots[s]?.cleanup?.();
       const ret = fn();
-      if (typeof ret === "function") cleanup = ret;
+      slots[s] = { cleanup: typeof ret === "function" ? ret : null };
     },
   };
+  return {
+    React,
+    render(fn) { i = 0; return fn(); },
+    unmount() { for (const s of slots) s?.cleanup?.(); slots = []; },
+  };
+}
+
+function setup() {
+  const dom = makeDom();
   const win = {
+    ...dom.win,
     Icon: "Icon",
     TOOL_META: {},
-    OMP_I18N: { useLocale: () => "en" },
-    addEventListener(type, fn) {
-      if (!listeners.has(type)) listeners.set(type, new Set());
-      listeners.get(type).add(fn);
-    },
-    removeEventListener(type, fn) {
-      listeners.get(type)?.delete(fn);
+    useModalFocus: () => {},
+    OMP_KEYMAP: {
+      chordFromEvent: () => "escape",
+      lookup: () => "app.interrupt",
+      isTypingTarget: () => false,
+      allowedInInput: () => true,
     },
   };
-  runInNewContext(code, { window: win, React, OMP_TR: s => s });
-  const render = (props) => win.PlanKanban(props);
-  const tree = render(initialProps);
-  const press = (ev) => {
-    for (const fn of [...(listeners.get("keydown") ?? [])]) fn(ev);
+  const interrupts = { count: 0 };
+
+  // The window keymap mounts with App, before any kanban opens.
+  const km = makeReact();
+  runInNewContext(keymapCode, { window: win, document: dom.doc, React: km.React });
+  const handlersRef = { current: { "app.interrupt": () => { interrupts.count++; } } };
+  km.render(() => win.useKeymapDispatch(handlersRef));
+
+  const mountKanban = (props) => {
+    const r = makeReact();
+    runInNewContext(panelsCode, { window: win, document: dom.doc, React: r.React, OMP_TR: s => s });
+    const render = p => r.render(() => win.PlanKanban(p));
+    return { tree: render(props), render, unmount: r.unmount };
   };
-  return { tree, render, press, unmount: () => { if (cleanup) cleanup(); } };
+  return { ...dom, interrupts, mountKanban };
 }
 
 function findAll(tree, match, out = []) {
@@ -66,45 +115,69 @@ function findAll(tree, match, out = []) {
   return out;
 }
 
-const sampleKanban = [{ id: "p1", label: "Phase 1", tasks: [{ id: "t1", text: "Run checks", status: "in_progress" }] }];
+const phase = n => ({ id: `p${n}`, label: `Phase ${n}`, tasks: [{ id: `t${n}`, text: "Run checks", status: "in_progress" }] });
+const sampleKanban = [phase(1)];
+const props = (over) => ({ kanban: sampleKanban, planMeta: {}, onClose: () => {}, onAbort: () => {}, foreground: true, ...over });
 
-check("Escape closes PlanKanban when foreground (even after keymap preventDefault) and ignores IME", () => {
+check("Escape closes a foreground kanban once and never reaches app.interrupt", () => {
+  const s = setup();
   let closed = 0;
-  const k = mountKanban({ kanban: sampleKanban, planMeta: {}, onClose: () => closed++, onAbort: () => {}, foreground: true });
-  let prevented = false;
-  k.press({ key: "Escape", isComposing: true, defaultPrevented: false, preventDefault: () => { prevented = true; } });
-  assert.equal(closed, 0, "IME Escape ignored");
-  // useKeymapDispatch calls preventDefault() on Escape before bailing out for overlays.
-  k.press({ key: "Escape", isComposing: false, defaultPrevented: true, preventDefault: () => { prevented = true; } });
-  assert.equal(closed, 1, "still closes when keymap pre-prevented Escape");
-  assert.equal(prevented, true);
-  k.unmount();
-  k.press({ key: "Escape", isComposing: false, defaultPrevented: false, preventDefault: () => {} });
-  assert.equal(closed, 1, "listener removed on unmount");
-});
-
-check("Escape does not close PlanKanban while another overlay sits in front of it", () => {
-  let closed = 0;
-  const k = mountKanban({ kanban: sampleKanban, planMeta: {}, onClose: () => closed++, onAbort: () => {}, foreground: false });
-  k.press({ key: "Escape", isComposing: false, defaultPrevented: false, preventDefault: () => {} });
-  assert.equal(closed, 0);
-  // Once the foreground overlay closes, Escape dismisses Kanban again.
-  k.render({ kanban: sampleKanban, planMeta: {}, onClose: () => closed++, onAbort: () => {}, foreground: true });
-  k.press({ key: "Escape", isComposing: false, defaultPrevented: false, preventDefault: () => {} });
+  const k = s.mountKanban(props({ onClose: () => closed++ }));
+  const ev = s.press();
   assert.equal(closed, 1);
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(s.interrupts.count, 0, "the keymap skips the Escape the kanban prevented");
   k.unmount();
+  assert.equal(s.doc.sets.bubble.size, 0, "listener removed on unmount");
+  s.press();
+  assert.equal(closed, 1);
 });
 
-check("running state renders a Close footer button and stretches 1-2 column layouts", () => {
+check("IME composition Escape does not close the kanban", () => {
+  const s = setup();
   let closed = 0;
-  const k = mountKanban({ kanban: sampleKanban, planMeta: {}, onClose: () => closed++, onAbort: () => {}, foreground: true });
-  const cols = findAll(k.tree, n => n.props?.className === "kanban-cols")[0];
-  assert.equal(cols.props.style.gridTemplateColumns, "repeat(1, 1fr)");
+  s.mountKanban(props({ onClose: () => closed++ }));
+  s.press({ isComposing: true });
+  assert.equal(closed, 0);
+});
+
+check("Escape already handled by an earlier listener leaves the kanban open", () => {
+  const s = setup();
+  let closed = 0;
+  s.mountKanban(props({ onClose: () => closed++ }));
+  s.win.addEventListener("keydown", e => e.preventDefault(), true);
+  s.press();
+  assert.equal(closed, 0);
+});
+
+check("Escape leaves the kanban open while an overlay sits in front of it", () => {
+  const s = setup();
+  let closed = 0;
+  const k = s.mountKanban(props({ onClose: () => closed++, foreground: false }));
+  s.press();
+  assert.equal(closed, 0);
+  // Once the front overlay closes, Escape dismisses the kanban again.
+  k.render(props({ onClose: () => closed++ }));
+  s.press();
+  assert.equal(closed, 1);
+});
+
+check("running state renders a Close footer button", () => {
+  const s = setup();
+  let closed = 0;
+  const k = s.mountKanban(props({ onClose: () => closed++ }));
   const closeBtn = findAll(k.tree, n => n.type === "button" && n.children.includes("close"))[0];
   assert.ok(closeBtn, "running footer includes Close button");
   closeBtn.props.onClick();
   assert.equal(closed, 1);
-  k.unmount();
+});
+
+check("1-2 phases stretch to full width; 3 keep the stylesheet grid", () => {
+  const s = setup();
+  const colsStyle = kanban => findAll(s.mountKanban(props({ kanban })).tree, n => n.props?.className === "kanban-cols")[0].props.style;
+  assert.equal(colsStyle([phase(1)]).gridTemplateColumns, "repeat(1, 1fr)");
+  assert.equal(colsStyle([phase(1), phase(2)]).gridTemplateColumns, "repeat(2, 1fr)");
+  assert.equal(colsStyle([phase(1), phase(2), phase(3)]), undefined);
 });
 
 console.log(`test-plan-kanban: ${passed} checks passed`);

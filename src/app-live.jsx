@@ -444,6 +444,11 @@ function App() {
 
   const updater = useUpdater({ bridge, autoCheck: t.updateCheck ?? true, skipped: t.skippedUpdate, setTweak });
 
+  // Overlays drawn above the chat and the kanban that handle Escape themselves;
+  // file preview, confirm-close and the image lightbox stop Escape in the
+  // window capture phase.
+  const overlayOpen = bridgeOpen || historyOpen || gitOpen || rulesOpen || statsOpen || promptHistoryOpen || updater.open;
+
   // The files panel (app/use-file-comments.jsx): per-tab explain / comment
   // marks on project files, sent with the next message like the browser's
   // annotation chips.
@@ -889,7 +894,7 @@ function App() {
     "app.interrupt":           () => {
       // Only abort when no overlay is open (overlays handle Escape themselves),
       // and never from the Settings page, which covers the chat.
-      if (stab.active || bridgeOpen || historyOpen || gitOpen || rulesOpen || statsOpen || promptHistoryOpen || planOpen || updater.open) return;
+      if (stab.active || planOpen || overlayOpen) return;
       if (streaming) handleAbort();
     },
     "app.thinking.cycle":      cycleThinking,
@@ -1289,7 +1294,7 @@ function App() {
           planMeta={planMeta}
           onClose={() => setPlanOpen(false)}
           onAbort={handleAbort}
-          foreground={!(bridgeOpen || historyOpen || gitOpen || (preview && preview.key === planKey) || rulesOpen || statsOpen || promptHistoryOpen || updater.open || closeConfirm)}
+          foreground={!overlayOpen}
         />
       )}
 

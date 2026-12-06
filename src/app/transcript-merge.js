@@ -35,7 +35,9 @@
   // ended on, with the failure a stopped attempt took from its
   // retry row (the persisted copy of an aborted message carries none), or,
   // for an attempt omp retried but kept in its context (a failed tool-call
-  // turn), staying `retried` / `superseded` with its failure still pending.
+  // turn), staying `retried` / `superseded` with its failure still pending —
+  // and the inline plan block live.js `_injectInlinePlan` adds to a reply
+  // after a todo tool call (never persisted: the adapter emits text blocks).
   function _withLiveFields(copy, live) {
     let out = live._id == null ? copy : { ...copy, _id: live._id };
     const verdict = live.failure?.retryable;
@@ -50,9 +52,7 @@
       out = { ...rest, retried: true, ...(live.superseded ? { superseded: true } : {}), ...(failure ? { pendingFailure: failure } : {}) };
     }
     const livePlans = live.blocks?.filter(b => b.type === "plan");
-    if (livePlans?.length && !out.blocks?.some(b => b.type === "plan")) {
-      out = { ...out, blocks: [...(out.blocks ?? []), ...livePlans] };
-    }
+    if (livePlans?.length) out = { ...out, blocks: [...out.blocks, ...livePlans] };
     return out;
   }
 

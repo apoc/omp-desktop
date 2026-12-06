@@ -241,7 +241,10 @@ check("voice controls start independently and retain stop and cancel actions", (
 // Exercise the public bridge against a deterministic fake IPC transport. The
 // assertions concern snapshots and outcomes, not the bridge's internal maps.
 // `realTurnStatus` loads the real turn-status and session-title modules (the
-// background dot's tracker overlay); `htmlForm` replaces the form stub.
+// background dot's tracker overlay); `realAdapter` loads the real message
+// pipeline (turn-status, transcript-merge, stream-delta, adapter) for tool and
+// plan frames, with prompt-history, older-history and the real constants for
+// the get_messages backfill; `htmlForm` replaces the form stub.
 function bridgeHarness({ realTurnStatus = false, realAdapter = false, htmlForm = null } = {}) {
   const listeners = new Map(), journal = new Map(), commands = [], waiters = [];
   // A held unlisten: the listener stops dispatching at once but the teardown
@@ -279,12 +282,12 @@ function bridgeHarness({ realTurnStatus = false, realAdapter = false, htmlForm =
     OMP_PROJECT_NAV: { basename: path => path.split("/").at(-1), findConversationTab: () => null },
     DEFAULT_PROFILE_ID: "default", INTENT_FRAMING: () => "", timeNow: () => "00:00",
   };
-  if (realTurnStatus) {
-    new Function("window", readFileSync(join(root, "src/app/turn-status.js"), "utf8"))(w);
-    new Function("window", readFileSync(join(root, "src/app/session-title.js"), "utf8"))(w);
-  }
+  if (realTurnStatus || realAdapter) new Function("window", readFileSync(join(root, "src/app/turn-status.js"), "utf8"))(w);
+  if (realTurnStatus) new Function("window", readFileSync(join(root, "src/app/session-title.js"), "utf8"))(w);
   if (realAdapter) {
-    new Function("window", readFileSync(join(root, "src/app/turn-status.js"), "utf8"))(w);
+    new Function("window", readFileSync(join(root, "src/app/constants.js"), "utf8"))(w);
+    new Function("window", readFileSync(join(root, "src/app/prompt-history.js"), "utf8"))(w);
+    new Function("window", readFileSync(join(root, "src/app/older-history.js"), "utf8"))(w);
     new Function("window", readFileSync(join(root, "src/app/transcript-merge.js"), "utf8"))(w);
     new Function("window", readFileSync(join(root, "src/app/stream-delta.js"), "utf8"))(w);
     new Function("window", readFileSync(join(root, "src/adapter.js"), "utf8"))(w);
@@ -368,7 +371,7 @@ function bridgeHarness({ realTurnStatus = false, realAdapter = false, htmlForm =
   let snapshot;
   w.OMP_BRIDGE.onUpdate(s => { snapshot = s; });
   return {
-    bridge: w.OMP_BRIDGE, emit, reply, waitCommand, commands, invocations,
+    window: w, bridge: w.OMP_BRIDGE, emit, reply, waitCommand, commands, invocations,
     snapshot: () => snapshot,
     holdStart: () => { holdStart = true; },
     releaseStart: () => { holdStart = false; releaseStart(); },
@@ -1393,15 +1396,28 @@ await checkAsync("tool_execution_end updates kanban, planMeta and inline plan fo
       type: "tool_execution_end",
       toolCallId: `tc-${toolName}`,
       toolName,
-      result: { details: { phases: [{ name: "Phase 1", tasks: [{ content: `Task via ${toolName}`, status: "in_progress" }] }] } },
+      result: { details: { phases: [{ name: "Phase 1", tasks: [{ content: `Task via ${toolName} in src/live.js`, status: "in_progress" }] }] } },
     });
     const snap = h.snapshot();
     assert.equal(snap.kanban.length, 1, `${toolName} populates kanban`);
-    assert.equal(snap.kanban[0].tasks[0].text, `Task via ${toolName}`);
-    assert.ok(snap.planMeta, `${toolName} updates planMeta`);
+    assert.equal(snap.kanban[0].tasks[0].text, `Task via ${toolName} in src/live.js`);
+    assert.deepEqual(Array.from(snap.planMeta.touches), ["src/live.js"], `${toolName} updates planMeta from the phases`);
     const asst = snap.messages.find(m => m.kind === "assistant");
     assert.ok(asst?.blocks?.some(b => b.type === "plan"), `${toolName} injects inline plan block`);
   }
+});
+
+await checkAsync("the history backfill skips the approval prompt, the pre-rename wording included", async () => {
+  const h = bridgeHarness({ realAdapter: true });
+  const a = await h.bridge.openSession(null);
+  const { APPROVAL_PROMPT, LEGACY_APPROVAL_PROMPT } = h.window;
+  const request = await h.waitCommand("get_messages");
+  h.reply(request, true, { messages: [
+    { role: "user", content: [{ type: "text", text: "fix the bug" }], timestamp: 1 },
+    { role: "user", content: [{ type: "text", text: APPROVAL_PROMPT }], timestamp: 2 },
+    { role: "user", content: [{ type: "text", text: LEGACY_APPROVAL_PROMPT }], timestamp: 3 },
+  ] });
+  assert.deepEqual(Array.from(h.snapshot().promptHistory), ["fix the bug"]);
 });
 
 console.log(`test-live-voice: ${passed} checks passed`);

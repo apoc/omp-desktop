@@ -89,7 +89,9 @@
   const INTENT_FRAMING = (intent) =>
     `Please draft a plan for the following task. Write it in Markdown with clear sections: overview, approach, key steps, and risks. Do not start implementing yet — draft only for my review.\n\n---\n\n${intent.trim()}`;
 
-  const APPROVAL_PROMPT = "Plan approved. Please proceed to execute it. Use your todo_write tool to track tasks as you go.";
+  const APPROVAL_PROMPT = "Plan approved. Please proceed to execute it. Use your todo tool to track tasks as you go.";
+  // Session files recorded before the todo_write → todo rename hold this text; prompt history still skips it.
+  const LEGACY_APPROVAL_PROMPT = "Plan approved. Please proceed to execute it. Use your todo_write tool to track tasks as you go.";
 
   // `true` when a keydown is an Enter that should submit — i.e. not the
   // Enter that confirms an in-progress IME composition (typing Chinese/
@@ -145,6 +147,7 @@
     DEFAULT_PROFILE_ID,
     INTENT_FRAMING,
     APPROVAL_PROMPT,
+    LEGACY_APPROVAL_PROMPT,
     isSubmitEnter,
     isSubmitKey,
     truncateText,
