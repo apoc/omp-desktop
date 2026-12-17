@@ -1,7 +1,8 @@
 // Files dragged onto the window (docs/architecture/file-drop.md): Rust
 // receives every file drop natively and emits `drop://hover` (the drag
 // entered or left the window) and `drop://files` (the paths); the composer
-// of the tab on screen turns them into @-mentions (app/file-drop.js).
+// of the tab on screen turns them into @-mentions (app/file-drop.js) or, with
+// Settings → Composer → Dropped files on "attach image", attaches the images.
 
 const _FD_THUMB_EDGE = 96;
 // Previews in flight at once: each may carry an 8 MiB image as base64.
@@ -50,9 +51,11 @@ async function _FD_thumb(url) {
 
 /** What the chip of a dropped path shows: `{ kind, thumb }` from Rust's
  *  `dropped_file_preview` (a failed call is a missing file; an image that
- *  cannot be decoded or drawn keeps its kind, with no thumbnail). At most
- *  three run at once. */
-function loadDropPreview(path) {
+ *  cannot be decoded or drawn keeps its kind, with no thumbnail). With
+ *  `attach` (Dropped files: attach image) an image comes back as
+ *  `{ kind: "image", thumb: null, image }`, `image` the ImageContent of the
+ *  file, for the composer to attach. At most three run at once. */
+function loadDropPreview(path, attach = false) {
   return _FD_previewSlot(async () => {
     let preview;
     try {
@@ -61,6 +64,7 @@ function loadDropPreview(path) {
       return { kind: "missing", thumb: null };
     }
     if (preview.kind !== "image") return { kind: preview.kind, thumb: null };
+    if (attach) return { kind: "image", thumb: null, image: { type: "image", mimeType: preview.mimeType, data: preview.data } };
     const thumb = await _FD_thumb(`data:${preview.mimeType};base64,${preview.data}`).catch(() => null);
     return { kind: "image", thumb };
   });

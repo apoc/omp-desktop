@@ -3,7 +3,8 @@
    panel's annotation screenshots) into omp `ImageContent` blocks
    ({ type: "image", data: <base64>, mimeType }), the shape the `prompt` /
    `steer` / `follow_up` RPC commands accept. Files dragged onto the window
-   are not images here: they become @-mentions (app/file-drop.js).
+   become @-mentions (app/file-drop.js), or, with Dropped files on "attach
+   image", their images come here through normalizeImage.
    ═════════════════════════════════════════════════════════════════════ */
 (function () {
   // Formats every omp provider takes as-is. Anything else a clipboard or

@@ -24,7 +24,9 @@
   // `terminalScrollback` is xterm's scrollback in lines; `submitKey` is
   // "enter" | "ctrl+enter" for multi-line fields; `pasteCollapseLines` is
   // the line count above which a paste becomes a chip; `imageAttachLimit`
-  // is the most images one message carries (OMP_IMAGES.imageLimit); `restoreTabs`,
+  // is the most images one message carries (OMP_IMAGES.imageLimit); `dropAction`
+  // is what a file dropped on the window becomes ("mention" | "attach",
+  // docs/architecture/file-drop.md); `restoreTabs`,
   // `confirmBusyClose`, `autoName`, `showCompactedHistory` drive live.js;
   // `notifySound` ("off" | "background" | "always"), `soundAttention`,
   // `soundFinished` (a catalogue id or "none") and `soundVolume` (0–100) are
@@ -71,6 +73,7 @@
     "voiceSpectrumBands": 64,
     "pasteCollapseLines": 5,
     "imageAttachLimit": 10,
+    "dropAction": "mention",
     "restoreTabs": true,
     "confirmBusyClose": false,
     "autoName": true,

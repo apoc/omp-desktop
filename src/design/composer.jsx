@@ -4,8 +4,8 @@
 
 const { Icon } = window;
 const { parseMentionQuery, applyMention } = window.OMP_MENTIONS;
-const { prepareImage, imageFilesFromTransfer, imageFilesFromClipboardAsync, toDataUrl, splitByRoom, appendCapped, addToNote } = window.OMP_IMAGES;
-const { planDrop, dropInto, withPreview, withoutDropped, mentionsIn: droppedIn } = window.OMP_FILE_DROP;
+const { prepareImage, normalizeImage, imageFilesFromTransfer, imageFilesFromClipboardAsync, toDataUrl, splitByRoom, appendCapped, addToNote } = window.OMP_IMAGES;
+const { planDrop, dropInto, withPreview, withoutDropped, routeDrop, mentionsIn: droppedIn } = window.OMP_FILE_DROP;
 const { isDesktop, slashMenu, midPromptSlashToken, skillMenu, matchesQuery, insertText: slashInsertText } = window.OMP_SLASH;
 const {
   entryOf: draftEntryOf, updateEntry: updateDraftEntry, pruneEntries: pruneDrafts, DRAFT_IDLE, recallInDraft,
@@ -38,17 +38,18 @@ function hintKeyFor(actionId, fallback) {
 }
 
 // ── The composer (input + plan/steer modes + send) ────────────────────
-// `submitKey` ("enter" | "ctrl+enter"), `pasteCollapseLines` and `imageLimit` come from the
+// `submitKey` ("enter" | "ctrl+enter"), `pasteCollapseLines`, `imageLimit` and `dropAction`
+// ("mention" | "attach", what a file dropped on the window becomes) come from the
 // tweaks (Settings › Composer); the defaults match TWEAK_DEFAULTS. `acceptsDrop` is false
 // while the Settings tab, the plan board or a modal covers the composer (a file drop then goes nowhere).
-function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePlan, planBlocked = "", goalMode = false, goalTint = false, onToggleGoal, goalBlocked = "", goalStrip = null, onOpenCmd, onOpenModel, currentModel, thinking, onLoadThinkingLevels, onSetThinking, isStreaming, backgroundWork = false, restartNote = false, onAbort, onApprove, annotationCount = 0, microcopy, onFollowUp, draftInsert, promptHistory = [], promptInsert, queue, queueSending, onRemoveQueued, onPromoteQueued, onSendQueuedNow, browserChips = [], onRemoveBrowserChip, onBrowserChipClick, fileChips = [], onRemoveFileChip, onFileChipClick, submitKey = "enter", pasteCollapseLines = 5, imageLimit = window.OMP_IMAGES.IMAGE_LIMIT_DEFAULT, acceptsDrop = true, liveVoice, liveError, onLiveAction, codexLogin = null, voiceSpectrum = null, dictation, dictationError, onDictationAction, dictationCompleted, onAckDictation }) {
+function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePlan, planBlocked = "", goalMode = false, goalTint = false, onToggleGoal, goalBlocked = "", goalStrip = null, onOpenCmd, onOpenModel, currentModel, thinking, onLoadThinkingLevels, onSetThinking, isStreaming, backgroundWork = false, restartNote = false, onAbort, onApprove, annotationCount = 0, microcopy, onFollowUp, draftInsert, promptHistory = [], promptInsert, queue, queueSending, onRemoveQueued, onPromoteQueued, onSendQueuedNow, browserChips = [], onRemoveBrowserChip, onBrowserChipClick, fileChips = [], onRemoveFileChip, onFileChipClick, submitKey = "enter", pasteCollapseLines = 5, imageLimit = window.OMP_IMAGES.IMAGE_LIMIT_DEFAULT, dropAction = "mention", acceptsDrop = true, liveVoice, liveError, onLiveAction, codexLogin = null, voiceSpectrum = null, dictation, dictationError, onDictationAction, dictationCompleted, onAckDictation }) {
   // Drafts are per tab (issue #28). The composer stays mounted across tab
   // switches and keeps one draft per session id (app/session-ui.js
   // DRAFT_IDLE): text, pending image attachments (sent alongside the next
   // message), collapsed pastes, the prompt-history recall position, and the
-  // count of image preparations still in flight — sendWith blocks while
-  // that is nonzero, so a fast Enter can't race ahead of a paste/pick and
-  // ship the image on the *next* message — and the note on images recent
+  // counts of image preparations and attach-mode drops still in flight —
+  // sendWith blocks while either is nonzero, so a fast Enter can't race ahead
+  // of a paste/pick/drop and ship the image on the *next* message — and the note on images recent
   // adds did not attach (over the cap or unreadable), which a send clears.
   // Everything below reads and writes the active tab's entry, except an
   // image preparation landing after a switch: it goes back to the tab it
@@ -58,11 +59,15 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // clipboard paste resolving after a slot freed up).
   const draftsRef = React.useRef(drafts);
   draftsRef.current = drafts;
-  // The latest image limit, for the same handlers.
+  // The latest image limit and drop action, for the same handlers.
   const imageLimitRef = React.useRef(imageLimit);
   imageLimitRef.current = imageLimit;
+  const dropActionRef = React.useRef(dropAction);
+  dropActionRef.current = dropAction;
   const draft = draftEntryOf(drafts, sessionId, DRAFT_IDLE);
-  const { text, attachments, pendingImages, attachNote: note } = draft;
+  const { text, attachments, pendingImages, resolvingDrops, attachNote: note } = draft;
+  // A paste/pick still preparing or an attach-mode drop still resolving holds the send.
+  const preparing = pendingImages > 0 || resolvingDrops > 0;
   // What the draft can send. A goal needs its objective as text; a steer
   // (mid-turn) can be images, browser annotation chips or file marks alone
   // — app-live merges the chips and marks into the message; a plain send
@@ -306,7 +311,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     const back = images.map(image => ({ id: `att-${++attachCounterRef.current}`, name: "", image, src: toDataUrl(image) }));
     updateDraft(sessionId, d => {
       const { list, overflow } = appendCapped(d.attachments, back, imageLimitRef.current);
-      return { ...d, attachments: list, attachNote: noteAtStart(d, overflow.map(a => a.name), imageLimitRef.current) };
+      return { ...d, attachments: list, attachNote: addToNote(noteAtStart(d), overflow.map(a => a.name), [], imageLimitRef.current) };
     });
   }, [promptInsert?.nonce, sessionIds]);
 
@@ -411,17 +416,17 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // refused the message (the tab's omp is restarting): the draft stays.
   const sendWith = (dispatcher, { followUp = false } = {}) => {
     if (showSlash && !followUp) { execCmd(filtered[clampedIdx]); return; }
-    if (pendingImages > 0) return; // a paste/pick is still preparing — its image would ship on the *next* message instead
+    if (preparing) return; // a paste/pick is still preparing or a drop resolving — its image would ship on the *next* message instead
     // A follow-up (`onFollowUp` dispatcher) requires non-empty text.
     if (!(followUp ? hasText : sendable)) return;
     const images = attachments.map(a => a.image);
     if (dispatcher(expandPastes(text.trim(), draft.pastes), images) === false) return;
     // Back to an empty draft: text, attachments and collapsed pastes all
     // went out with this message, and the reset ends any prompt-history
-    // recall. The in-flight image count is kept: an async-clipboard paste
+    // recall. The in-flight counts are kept: an async-clipboard paste
     // can have queued its increment after the render this send read, and
     // its decrement still lands later.
-    updateDraft(sessionId, d => (d.pendingImages ? { ...DRAFT_IDLE, pendingImages: d.pendingImages } : DRAFT_IDLE));
+    updateDraft(sessionId, d => ({ ...DRAFT_IDLE, pendingImages: d.pendingImages, resolvingDrops: d.resolvingDrops }));
     setMentionDismissedKey(null);
     setSlashDismissedKey(null);
     requestAnimationFrame(() => taRef.current?.focus());
@@ -442,49 +447,45 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   };
   const send = () => sendWith(onSend);
 
-  // The note after an add batch starts and rejects `overCapNames`: replaced
-  // when nothing is in flight (a clean batch clears an older note), else
-  // merged so a batch still preparing keeps what it will report.
-  const noteAtStart = (d, overCapNames, cap) =>
-    addToNote(d.pendingImages === 0 ? null : d.attachNote, overCapNames, [], cap);
+  // The note when an add batch or an attach-mode drop starts: replaced when
+  // nothing is in flight (a clean batch clears an older note), else kept so
+  // a batch still preparing or a drop still resolving keeps what it will report.
+  const noteAtStart = (d) => (d.pendingImages === 0 && d.resolvingDrops === 0 ? null : d.attachNote);
 
-  // Pick, downscale/re-encode and queue image files as pending attachments.
-  // What is not attached — over the image limit (in-flight preparations
-  // already hold slots), undecodable, or already `unreadable` on arrival —
-  // is reported in the draft's `attachNote`; it never blocks the rest of the
-  // batch.
-  const addFiles = async (fileList, unreadableOnArrival = []) => {
-    // The tab this paste/pick belongs to: preparation is async, and the
-    // result must not land in whichever tab is active by then.
-    const target = sessionId;
-    const files = Array.from(fileList || []).filter(f => f.type.startsWith("image/"));
-    if (files.length === 0 && unreadableOnArrival.length === 0) return;
+  // Attach images to the draft of `target`, the tab the paste, pick or drop
+  // belongs to: preparation is async, and the result must not land in
+  // whichever tab is active by then. `sources` are `{ name, prepare }`,
+  // `prepare()` resolving to the ImageContent. What is not attached — over
+  // the image limit (in-flight preparations already hold slots), unreadable,
+  // or already `unreadable` on arrival — is reported in the draft's
+  // `attachNote`; it never blocks the rest of the batch.
+  const attachImages = async (target, sources, unreadableOnArrival = []) => {
     const now = draftEntryOf(draftsRef.current, target, DRAFT_IDLE);
-    const { kept, overflow } = splitByRoom(files, imageLimitRef.current - now.attachments.length - now.pendingImages);
-    const names = (list) => list.map(f => f.name);
+    const { kept, overflow } = splitByRoom(sources, imageLimitRef.current - now.attachments.length - now.pendingImages);
+    const names = (list) => list.map(s => s.name);
     // Counted only while the tab is open: a paste resolved through the
     // async clipboard path may land after its tab closed.
     updateOpenDraft(target, d => ({
       ...d,
       pendingImages: d.pendingImages + kept.length,
-      attachNote: noteAtStart(d, names(overflow), imageLimitRef.current),
+      attachNote: addToNote(noteAtStart(d), names(overflow), [], imageLimitRef.current),
     }));
     let ok = [];
     const unreadable = [...unreadableOnArrival];
     try {
-      const prepared = await Promise.all(kept.map(async (file) => {
+      const prepared = await Promise.all(kept.map(async ({ name, prepare }) => {
         try {
-          const image = await prepareImage(file);
-          return { id: `att-${++attachCounterRef.current}`, name: file.name, image, src: toDataUrl(image) };
+          const image = await prepare();
+          return { id: `att-${++attachCounterRef.current}`, name, image, src: toDataUrl(image) };
         } catch {
-          unreadable.push(file.name); // undecodable file — reported, doesn't block the rest of the batch
+          unreadable.push(name); // undecodable image — reported, doesn't block the rest of the batch
           return null;
         }
       }));
       ok = prepared.filter(Boolean);
     } finally {
       // Cap against the latest entry, not the `attachments` this call closed
-      // over — a concurrent addFiles (fast double-paste) may have already
+      // over — a concurrent add (fast double-paste) may have already
       // appended by the time this resolves. A tab closed meanwhile is left
       // without an entry rather than given one back. The note merges: other
       // batches' rejections stay.
@@ -499,22 +500,48 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
       });
     }
   };
+
+  // Pick or paste image files: downscaled/re-encoded into pending attachments.
+  const addFiles = (fileList, unreadableOnArrival = []) => {
+    const files = Array.from(fileList || []).filter(f => f.type.startsWith("image/"));
+    if (files.length === 0 && unreadableOnArrival.length === 0) return;
+    attachImages(sessionId, files.map(file => ({ name: file.name, prepare: () => prepareImage(file) })), unreadableOnArrival);
+  };
   const removeAttachment = (attId) =>
     updateDraft(sessionId, d => ({ ...d, attachments: d.attachments.filter(a => a.id !== attId) }));
 
   // Files dragged onto the window (app/use-file-drop.jsx, docs/architecture/file-drop.md)
-  // become @-mentions in the draft of the tab on screen, one chip each; Rust's preview
-  // then fills in the thumbnail or kind. A tab closed meanwhile gets nothing back.
+  // land in the draft of the tab on screen; a tab closed meanwhile gets nothing back.
+  // "mention": each becomes an @-mention with a chip at once; Rust's preview then fills
+  // in the thumbnail or kind. "attach": once every preview is back, an image is attached
+  // like a pasted one and the rest are mentioned; until then the drop counts in
+  // `resolvingDrops`, so a send waits for it.
   const onFilesDropped = ({ paths, skipped }) => {
     const target = sessionIdRef.current;
-    const plan = planDrop(paths, skipped);
-    updateOpenDraft(target, d => dropInto(d, plan));
-    requestAnimationFrame(() => {
+    const attach = dropActionRef.current === "attach";
+    const plan = planDrop(paths, skipped, attach);
+    const caretToEnd = () => requestAnimationFrame(() => {
       const ta = focusTextarea();
       if (!ta) return;
       ta.selectionStart = ta.selectionEnd = ta.value.length;
       setCaret(ta.value.length);
     });
+    if (attach) {
+      updateOpenDraft(target, d => ({
+        ...dropInto({ ...d, attachNote: noteAtStart(d) }, { items: [], unmentioned: plan.unmentioned }),
+        resolvingDrops: d.resolvingDrops + 1,
+      }));
+      Promise.all(plan.items.map(({ path }) => window.loadDropPreview(path, true))).then(previews => {
+        const { images, mention } = routeDrop(plan.items, previews);
+        // Images first: their batch starts while the drop still counts, so the note merges.
+        attachImages(target, images.map(({ name, image }) => ({ name, prepare: () => normalizeImage(image) })));
+        updateOpenDraft(target, d => ({ ...mention(d), resolvingDrops: d.resolvingDrops - 1 }));
+        if (sessionIdRef.current === target) caretToEnd();
+      });
+      return;
+    }
+    updateOpenDraft(target, d => dropInto(d, plan));
+    caretToEnd();
     for (const { token, path } of plan.items) {
       window.loadDropPreview(path).then(preview => updateOpenDraft(target, d => withPreview(d, token, preview)));
     }
@@ -712,18 +739,6 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
       {voiceSpectrum && <VoiceSpectrum source={voiceSpectrum} />}
 
       <div className="composer-row">
-        <button className="btn icon ghost" title={OMP_TR("attach image")} onClick={() => fileInputRef.current?.click()}>
-          <Icon name="image" size={13} />
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          style={{ display: "none" }}
-          onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }}
-        />
-        <VoiceModeButton key={sessionId} live={liveVoice} dictation={dictation} codexLogin={codexLogin} onLiveAction={onLiveAction} onDictationAction={onDictationAction} />
         <div className="composer-input">
           <textarea
             ref={taRef}
@@ -749,41 +764,56 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
             aria-activedescendant={showMention ? `mention-row-${mentionActiveIdx}` : undefined}
           />
         </div>
-        <button className="btn outlined" title={bridgeHint ? `open command bridge (${bridgeHint})` : "open command bridge"} onClick={onOpenCmd}>
-          <Icon name="command" size={11} />
-          {bridgeKeyHint && <span className="kbd" style={{ marginLeft: 2 }}>{bridgeKeyHint}</span>}
-        </button>
-        {isStreaming ? (
-          <>
-            {steerable && (
-              <button className={`btn outlined${goalMode ? " goal-resume" : ""}`} onClick={send} disabled={pendingImages > 0}
-                style={goalMode ? undefined : { color: "var(--amber)", borderColor: "color-mix(in oklab, var(--amber) 40%, var(--line))" }}>
-                <Icon name={goalMode ? "goal" : "arrow"} size={10} color={goalMode ? "var(--lilac)" : "var(--amber)"} /> {goalMode ? OMP_TR("start goal") : OMP_TR("steer")}
+        <div className="composer-actions">
+          <button className="btn icon ghost" title={OMP_TR("attach image")} onClick={() => fileInputRef.current?.click()}>
+            <Icon name="image" size={13} />
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            style={{ display: "none" }}
+            onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }}
+          />
+          <VoiceModeButton key={sessionId} live={liveVoice} dictation={dictation} codexLogin={codexLogin} onLiveAction={onLiveAction} onDictationAction={onDictationAction} />
+          <span className="composer-actions-spacer" />
+          <button className="btn outlined" title={bridgeHint ? `open command bridge (${bridgeHint})` : "open command bridge"} onClick={onOpenCmd}>
+            <Icon name="command" size={11} />
+            {bridgeKeyHint && <span className="kbd" style={{ marginLeft: 2 }}>{bridgeKeyHint}</span>}
+          </button>
+          {isStreaming ? (
+            <>
+              {steerable && (
+                <button className={`btn outlined${goalMode ? " goal-resume" : ""}`} onClick={send} disabled={preparing}
+                  style={goalMode ? undefined : { color: "var(--amber)", borderColor: "color-mix(in oklab, var(--amber) 40%, var(--line))" }}>
+                  <Icon name={goalMode ? "goal" : "arrow"} size={10} color={goalMode ? "var(--lilac)" : "var(--amber)"} /> {goalMode ? OMP_TR("start goal") : OMP_TR("steer")}
+                </button>
+              )}
+              <button className="btn danger" onClick={onAbort}>
+                <Icon name="stop" size={10} /> {OMP_TR("abort")} {abortHint && <span className="kbd">{abortHint}</span>}
               </button>
-            )}
-            <button className="btn danger" onClick={onAbort}>
-              <Icon name="stop" size={10} /> {OMP_TR("abort")} {abortHint && <span className="kbd">{abortHint}</span>}
-            </button>
-          </>
-        ) : (
-          <>
-            {planMode && (
-              <button className="btn outlined" onClick={onApprove}
-                style={{ color: "var(--amber)", borderColor: "color-mix(in oklab, var(--amber) 40%, var(--line))" }}>
-                <Icon name="play" size={10} color="var(--amber)" /> {OMP_TR("approve")}
+            </>
+          ) : (
+            <>
+              {planMode && (
+                <button className="btn outlined" onClick={onApprove}
+                  style={{ color: "var(--amber)", borderColor: "color-mix(in oklab, var(--amber) 40%, var(--line))" }}>
+                  <Icon name="play" size={10} color="var(--amber)" /> {OMP_TR("approve")}
+                </button>
+              )}
+              <button className={`btn primary${goalMode ? " goal-start" : ""}`} onClick={send}
+                disabled={!sendable || preparing}>
+                {goalMode
+                  ? OMP_TR("start goal")
+                  : planMode
+                  ? `${OMP_TR("send feedback")}${annotationCount > 0 ? ` · ${window.OMP_I18N.plural(annotationCount, "{n} comment", "{n} comments", { n: annotationCount })}` : ""}`
+                  : OMP_TR("send")}
+                {" "}<Icon name="arrow" size={11} />
               </button>
-            )}
-            <button className={`btn primary${goalMode ? " goal-start" : ""}`} onClick={send}
-              disabled={!sendable || pendingImages > 0}>
-              {goalMode
-                ? OMP_TR("start goal")
-                : planMode
-                ? `${OMP_TR("send feedback")}${annotationCount > 0 ? ` · ${window.OMP_I18N.plural(annotationCount, "{n} comment", "{n} comments", { n: annotationCount })}` : ""}`
-                : OMP_TR("send")}
-              {" "}<Icon name="arrow" size={11} />
-            </button>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       <div className="composer-foot">

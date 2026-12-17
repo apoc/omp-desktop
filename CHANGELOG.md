@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Files dragged onto the window now go into the message as `@path` mentions instead of being attached as pictures: omp reads the file itself when the message is sent (text, images, PDFs, folders and more), the composer shows a chip with a thumbnail or a file icon, and removing the chip removes the mention. Pasting an image and the attach button work as before, and dropped files no longer count toward "Images per message". A steer or follow-up sent while omp is working carries only the path. On Linux, a link dragged from a browser onto the window is no longer inserted into the message.
+- Files dragged onto the window now go into the message as `@path` mentions instead of being attached as pictures: omp reads the file itself when the message is sent (text, images, PDFs, folders and more), the composer shows a chip with a thumbnail or a file icon, and removing the chip removes the mention. Pasting an image and the attach button work as before, and dropped files no longer count toward "Images per message". A steer or follow-up sent while omp is working carries only the path. To attach dropped images like pasted ones instead, set Settings → Composer → Dropped files to "attach image"; other files, folders and images over 8 MiB are still mentioned. On Linux, a link dragged from a browser onto the window is no longer inserted into the message.
+- The composer's buttons now sit on their own row under the text, so the text starts at the left edge of the box and a long draft never runs into them.
 
 ### Fixed
 

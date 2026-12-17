@@ -125,10 +125,12 @@
             get max() { return sessionUi()?.PASTE_LINES_MAX ?? 50; } }),
       ] },
       { name: "Images", rows: [
-        tweak("imageAttachLimit", "slider", "Images per message", "The most images one message carries: pasted or picked images plus browser annotation screenshots (files dropped on the window go in as @-mentions that omp reads itself, so they don't count). The composer names any extra ones and leaves them out. Your provider may accept fewer per request; omp then leaves out the oldest images of the conversation.", "image attachment limit screenshot paste picture",
+        tweak("imageAttachLimit", "slider", "Images per message", "The most images one message carries: pasted, picked or dropped-and-attached images plus browser annotation screenshots (a file dropped on the window as an @-mention is read by omp itself, so it doesn't count). The composer names any extra ones and leaves them out. Your provider may accept fewer per request; omp then leaves out the oldest images of the conversation.", "image attachment limit screenshot paste picture",
           { step: 1,
             get min() { return images()?.IMAGE_LIMIT_MIN ?? 1; },
             get max() { return images()?.IMAGE_LIMIT_MAX ?? 25; } }),
+        tweak("dropAction", "seg", "Dropped files", "What a file dropped on the window becomes. @-mention: its path goes into the message and omp reads the file when it is sent. Attach image: an image is attached like a pasted one and counts toward Images per message; other files, folders and images over 8 MiB are still @-mentioned.", "drag drop file image attach mention path",
+          { options: opts(["mention", "attach"], { mention: "@-mention", attach: "attach image" }) }),
       ] },
       { name: "History", rows: [
         tweak("promptHistoryLimit", "slider", "Prompt history", "How many of your prompts `↑` in the composer can recall, per tab.", "recall up arrow", {

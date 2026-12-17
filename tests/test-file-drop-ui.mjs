@@ -136,25 +136,35 @@ await check("useFileDrop: unmount unlistens, also when it comes before listen re
 
 /** The real composer with stubbed children: `drop(payload)` fires the
  *  `onDrop` it hands to useFileDrop; `previews` holds the pending
- *  `loadDropPreview` calls; `drafts()` is its per-tab draft map. */
-function composerHarness() {
+ *  `loadDropPreview` calls; `drafts()` is its per-tab draft map; `type`,
+ *  `paste` and `send` work the textarea and the send button, `sent` collects
+ *  what `onSend` got, `frames` counts the caret moves it schedules.
+ *  `normalizeImage` marks the data it normalized and rejects `data: "BAD"`;
+ *  `prepareImage` turns a pasted file into an image named after it. */
+function composerHarness({ dropAction, imageLimit } = {}) {
   const Babel = createRequire(import.meta.url)(join(root, "src/babel.min.js"));
   const { code } = Babel.transform(source("design/composer.jsx"), { presets: ["react"] });
   let onDrop;
   const previews = [];
+  const sent = [];
+  const frames = [];
   const window = {
     OMP_BROWSER: { droppedScreenshots: () => 0 },
     OMP_FILE_COMMENTS: { chipLabel: () => "", location: () => "" },
     OMP_I18N: { plural: (n, one, other) => other },
     OMP_KEYMAP: { hintFor: () => "", hintKeyFor: () => "", detectMac: () => false },
     OMP_MENTIONS: { parseMentionQuery: () => null, applyMention: () => null },
-    OMP_IMAGES: { IMAGE_LIMIT_DEFAULT: 10 },
     OMP_WIDGETS: { consumePromptInsert: () => ({ kind: "none" }) },
     useActiveRowIntoView: () => {},
     useFileDrop: (_ref, _enabled, handler) => { onDrop = handler; return false; },
-    loadDropPreview: path => new Promise(resolve => previews.push({ path, resolve })),
+    loadDropPreview: (path, attach) => new Promise(resolve => previews.push({ path, attach, resolve })),
   };
-  for (const file of ["app/session-ui.js", "app/slash-commands.js", "app/message-queue.js", "app/file-drop.js"]) load(window, file);
+  for (const file of ["app/session-ui.js", "app/slash-commands.js", "app/message-queue.js", "app/file-drop.js", "app/image-attach.js"]) load(window, file);
+  window.OMP_IMAGES.normalizeImage = async img => {
+    if (img.data === "BAD") throw new Error("not a decodable image");
+    return { ...img, data: `normalized:${img.data}` };
+  };
+  window.OMP_IMAGES.prepareImage = async file => ({ type: "image", mimeType: "image/png", data: `pasted:${file.name}` });
   // Hooks by call order; only the effects a test commits run.
   const slots = [];
   let cursor = 0;
@@ -173,7 +183,7 @@ function composerHarness() {
     useMemo: fn => { cursor++; return fn(); },
     useCallback: fn => { cursor++; return fn; },
   };
-  const ctx = { window, React, OMP_TR: s => s, requestAnimationFrame: () => {} };
+  const ctx = { window, React, OMP_TR: s => s, requestAnimationFrame: fn => frames.push(fn) };
   for (const [, name] of code.matchAll(/React\.createElement\(([A-Z]\w*)/g)) if (!(name in ctx)) ctx[name] = name;
   runInNewContext(`${code}\nwindow.Composer = Composer;`, ctx);
   const find = (node, pred) => {
@@ -185,12 +195,21 @@ function composerHarness() {
   const render = sessionId => {
     cursor = 0;
     effects = [];
-    const tree = window.Composer({ sessionId, sessionIds, queue: { steering: [], followUp: [] }, queueSending: [], dictation: {}, onSend: () => {} });
-    return { text: find(tree, n => n.type === "textarea").props.value, chips: find(tree, n => n.type === "DropChips").props.rows };
+    const tree = window.Composer({ sessionId, sessionIds, queue: { steering: [], followUp: [] }, queueSending: [], dictation: {}, dropAction, imageLimit, onSend: (text, images) => sent.push({ text, images }) });
+    return { tree, text: find(tree, n => n.type === "textarea").props.value, chips: find(tree, n => n.type === "DropChips").props.rows };
   };
   return {
-    render, previews,
+    render, previews, sent, frames,
     drop: payload => onDrop(payload),
+    type: (sessionId, value) => find(render(sessionId).tree, n => n.type === "textarea").props.onChange({ target: { value, selectionStart: value.length } }),
+    paste: (sessionId, names) => {
+      const files = names.map(name => ({ name, type: "image/png" }));
+      find(render(sessionId).tree, n => n.type === "textarea").props.onPaste({
+        clipboardData: { items: files.map(f => ({ kind: "file", type: f.type, getAsFile: () => f })), files, types: ["Files"], getData: () => "" },
+        preventDefault() {},
+      });
+    },
+    send: sessionId => find(render(sessionId).tree, n => n.type === "button" && n.props.className?.startsWith("btn primary")).props.onClick(),
     // A tab closed: the next render's effects on the open tab list commit (the draft map is pruned).
     close: (id, shown) => {
       sessionIds = sessionIds.filter(s => s !== id);
@@ -224,6 +243,129 @@ await check("composer: a preview for a tab closed meanwhile does not bring its d
   h.previews[0].resolve({ kind: "image", thumb: "data:t" });
   await flush();
   assert.equal("a" in h.drafts(), false, "the late preview is dropped");
+});
+
+const png = data => ({ type: "image", mimeType: "image/png", data });
+
+await check("composer, attach mode: a dropped image is attached like a paste, other kinds are mentioned, nothing is lost", async () => {
+  const h = composerHarness({ dropAction: "attach", imageLimit: 2 });
+  h.render("a");
+  h.drop({ paths: ["/x.png", "/n.txt", "/bad.png", "/z.png"], skipped: 0 });
+  assert.deepEqual(h.previews.map(p => p.attach), [true, true, true, true], "the previews carry the image data");
+  assert.equal(h.render("a").text, "", "nothing is mentioned before the previews are back");
+  h.previews[0].resolve({ kind: "image", thumb: null, image: png("X") });
+  h.previews[1].resolve({ kind: "file", thumb: null });
+  h.previews[2].resolve({ kind: "image", thumb: null, image: png("BAD") });
+  h.previews[3].resolve({ kind: "image", thumb: null, image: png("Z") });
+  await flush();
+  const shown = h.render("a");
+  assert.equal(shown.text, "@/n.txt ", "only the non-image is mentioned");
+  assert.deepEqual(shown.chips.map(r => [r.name, r.kind]), [["n.txt", "file"]]);
+  const a = h.drafts().a;
+  assert.deepEqual(a.attachments.map(x => [x.name, x.image.data]), [["x.png", "normalized:X"]], "the image goes through normalizeImage");
+  assert.equal(a.pendingImages, 0);
+  assert.deepEqual([a.attachNote.overCap, a.attachNote.unreadable], [["z.png"], ["bad.png"]], "over the limit and unreadable are named");
+});
+
+await check("composer, attach mode: a send waits for a drop still resolving", async () => {
+  const h = composerHarness({ dropAction: "attach" });
+  h.type("a", "look");
+  h.drop({ paths: ["/x.png"], skipped: 0 });
+  h.send("a");
+  assert.deepEqual(h.sent, [], "Enter before the image is routed does not send without it");
+  h.previews[0].resolve({ kind: "image", thumb: null, image: png("X") });
+  await flush();
+  h.send("a");
+  assert.deepEqual(h.sent.map(s => [s.text, s.images.map(i => i.data)]), [["look", ["normalized:X"]]]);
+});
+
+await check("composer, attach mode: a dropped image lands in the tab it was dropped in, never in a closed one", async () => {
+  const h = composerHarness({ dropAction: "attach" });
+  h.render("a");
+  h.drop({ paths: ["/x.png", "/y.png"], skipped: 0 });
+  h.render("b");
+  h.previews[0].resolve({ kind: "image", thumb: null, image: png("X") });
+  await flush();
+  h.render("b");
+  assert.deepEqual([h.drafts().a.resolvingDrops, h.drafts().a.pendingImages], [1, 0], "the drop counts as resolving, holding no image slot");
+  const caretMoves = h.frames.length;
+  h.previews[1].resolve({ kind: "file", thumb: null });
+  await flush();
+  assert.equal(h.frames.length, caretMoves, "routing a drop into a tab not on screen leaves the focus alone");
+  assert.equal(h.drafts().b?.attachments?.length ?? 0, 0, "the tab on screen gets nothing");
+  assert.deepEqual(h.drafts().a.attachments.map(x => x.name), ["x.png"]);
+  assert.equal(h.render("a").text, "@/y.png ");
+  const closed = composerHarness({ dropAction: "attach" });
+  closed.render("a");
+  closed.drop({ paths: ["/x.png"], skipped: 0 });
+  closed.render("b");
+  closed.close("a", "b");
+  closed.previews[0].resolve({ kind: "image", thumb: null, image: png("X") });
+  await flush();
+  assert.equal("a" in closed.drafts(), false, "a tab closed meanwhile is not brought back");
+});
+
+await check("composer, attach mode: the caret moves to the end once a drop into the tab on screen is routed", async () => {
+  const h = composerHarness({ dropAction: "attach" });
+  h.render("a");
+  h.drop({ paths: ["/n.txt"], skipped: 0 });
+  const caretMoves = h.frames.length;
+  h.previews[0].resolve({ kind: "file", thumb: null });
+  await flush();
+  assert.equal(h.frames.length, caretMoves + 1);
+});
+
+await check("composer, attach mode: a drop with nothing to fetch keeps its could-not-be-mentioned note", async () => {
+  const h = composerHarness({ dropAction: "attach" });
+  h.render("a");
+  h.drop({ paths: [], skipped: 1 });
+  h.render("a");
+  await flush();
+  const a = h.drafts().a;
+  assert.deepEqual(a.attachNote?.unmentioned, [""], "the skipped path is still reported");
+  assert.equal(a.resolvingDrops, 0);
+});
+
+await check("composer, attach mode: a clean drop clears an older image note, as a clean paste does", async () => {
+  const h = composerHarness({ dropAction: "attach", imageLimit: 1 });
+  h.paste("a", ["1.png", "2.png"]);
+  await flush();
+  assert.deepEqual(h.drafts().a.attachNote.overCap, ["2.png"]);
+  h.render("a");
+  h.drop({ paths: ["/n.txt"], skipped: 0 });
+  h.previews[0].resolve({ kind: "file", thumb: null });
+  await flush();
+  assert.equal(h.drafts().a.attachNote, null);
+});
+
+await check("composer, attach mode: a paste during a drop of text files is not refused for slots the drop does not need", async () => {
+  const h = composerHarness({ dropAction: "attach", imageLimit: 1 });
+  h.render("a");
+  h.drop({ paths: ["/n.txt", "/m.txt"], skipped: 0 });
+  h.paste("a", ["p.png"]);
+  await flush();
+  const a = h.drafts().a;
+  assert.deepEqual(a.attachments.map(x => x.name), ["p.png"]);
+  assert.equal(a.attachNote, null);
+  h.previews.forEach(p => p.resolve({ kind: "file", thumb: null }));
+  await flush();
+  assert.equal(h.render("a").text, "@/n.txt @/m.txt ");
+});
+
+await check("composer, attach mode: a path no mention can carry is fetched too; its image attaches, anything else is reported", async () => {
+  const h = composerHarness({ dropAction: "attach" });
+  h.render("a");
+  const odd = `/q "1" '2'.png`;
+  h.drop({ paths: [odd, "S:\\pic.png", `/r "1" '2'.txt`], skipped: 0 });
+  assert.deepEqual(h.previews.map(p => p.path), [odd, "S:\\pic.png", `/r "1" '2'.txt`]);
+  h.previews[0].resolve({ kind: "image", thumb: null, image: png("Q") });
+  h.previews[1].resolve({ kind: "image", thumb: null, image: png("S") });
+  h.previews[2].resolve({ kind: "file", thumb: null });
+  await flush();
+  const a = h.drafts().a;
+  assert.deepEqual(a.attachments.map(x => x.name), [`q "1" '2'.png`, "pic.png"]);
+  assert.deepEqual(a.attachNote?.unmentioned, [`r "1" '2'.txt`]);
+  assert.equal(h.render("a").text, "");
 });
 
 console.log(`file-drop-ui: ${passed} checks passed`);

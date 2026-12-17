@@ -1192,6 +1192,7 @@ function App() {
                     submitKey={t.submitKey}
                     pasteCollapseLines={t.pasteCollapseLines}
                     imageLimit={imageLimit}
+                    dropAction={t.dropAction}
                   />
                 </>)}
               </main>

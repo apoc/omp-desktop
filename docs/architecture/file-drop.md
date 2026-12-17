@@ -1,6 +1,6 @@
-# File drop → @-mention
+# File drop → @-mention or attached image
 
-Files (or folders) dragged from the OS file manager onto the window become `@path` mentions in the composer draft of the tab on screen. omp reads a mentioned file itself when a *prompt* is sent (`utils/file-mentions.ts` in oh-my-pi: text, images up to 25 MB that omp resizes, PDF/Office via markit, audio, video, directories), so the desktop sends no file data. Clipboard paste and the attach-image button are unchanged: images attached as data (`images` of the RPC command), counted by Settings → Composer → Images per message. A dropped file does not count toward that limit.
+Files (or folders) dragged from the OS file manager onto the window become `@path` mentions in the composer draft of the tab on screen. omp reads a mentioned file itself when a *prompt* is sent (`utils/file-mentions.ts` in oh-my-pi: text, images up to 25 MB that omp resizes, PDF/Office via markit, audio, video, directories), so the desktop sends no file data. Clipboard paste and the attach-image button are unchanged: images attached as data (`images` of the RPC command), counted by Settings → Composer → Images per message. A dropped file does not count toward that limit — unless Settings → Composer → Dropped files is "attach image" ([Attach mode](#attach-mode)).
 
 Code: `src-tauri/src/dropped_files.rs` (events, registry, preview command), `app/file-drop.js` (pure), `app/use-file-drop.jsx` (listeners, preview), `design/drop-chips.jsx`, `design/composer.jsx`.
 
@@ -16,7 +16,19 @@ Code: `src-tauri/src/dropped_files.rs` (events, registry, preview command), `app
 
 - `useFileDrop(rootRef, enabled, onDrop)` listens to both events. They act only while the composer is shown: `enabled` is false while the Settings tab, the plan board, a modal overlay or the tab's file preview covers it (the composer stays mounted), and the composer element must have layout boxes (a full-view browser or files panel hides it with `display: none`). A hover over a hidden composer shows nothing and a drop there is ignored. `drop://files` always ends the hover. It returns whether a drag hovers, which sets `.composer.drop-on`. Unmounting removes both listeners, also when it comes before `listen` resolved.
 - A drop goes to the tab on screen when it lands (`sessionIdRef`), through `updateOpenDraft`: `OMP_FILE_DROP.dropInto` appends the tokens the text does not mention yet (`appendMentions`), adds a `draft.dropped` entry per path that has none (`{ path, name, kind: "pending", thumb: null }`, keyed by token; dropping a path again keeps its chip), and clears `historyNav`. Then `loadDropPreview(path)` calls `dropped_file_preview`, at most three at once (`limitConcurrency`: each may carry an 8 MiB image as base64), and `withPreview` fills `kind` and `thumb`: an `image` is decoded (`OMP_IMAGES.decode`) and drawn into a 96 px PNG data URL (`OMP_IMAGES.fitWithin`), and only that small URL is kept. A failed call is `missing`; an image that cannot be decoded or drawn keeps `kind: "image"` with no thumbnail. A result for an entry that was removed or sent meanwhile, or for a tab closed meanwhile, is dropped.
-- Dropped files do not touch `attachments`, `pendingImages` or the image limit. `draft.dropped` resets with the rest of the draft on send.
+- In mention mode dropped files do not touch `attachments`, `pendingImages` or the image limit. `draft.dropped` resets with the rest of the draft on send.
+
+## Attach mode
+
+Tweak `dropAction` (`"mention"`, the default, or `"attach"`; Settings → Composer → Images → Dropped files), read at drop time through a ref, so a change applies to the next drop. With `"attach"`:
+
+- `planDrop(paths, skipped, true)` keeps every dropped path as an item once, also one no token can carry (`token: null`: both quote kinds, Windows drive S); `skipped` goes into the attach note at once (`dropInto` with no items). The drop starts the note like a paste batch does: an older note is dropped when no image preparation or other drop is in flight, else kept.
+- Each item's preview is fetched with `loadDropPreview(path, true)` (same three-at-once limit), which skips the thumbnail and returns an image as `{ kind: "image", thumb: null, image }`, `image` the ImageContent of Rust's data.
+- From the drop until all its previews are back, the drop counts in the draft's `resolvingDrops`, which blocks send and steer like `pendingImages` does and survives a send's reset. It holds no image slot: a paste meanwhile is admitted against the limit as if the drop were not there.
+- `routeDrop(items, previews)` then splits them in drop order: `image` → `{ name, image }` to attach, with or without a token; `file`, `folder`, `tooLarge` (an image over 8 MiB) and `missing` → `mention(draft)`, which mentions them as `dropInto` does, each chip already carrying its preview, and puts the names of those without a token in the note ("could not be mentioned").
+- The images go through the composer's `attachImages`, the path picked and pasted files take: room = image limit − attachments − `pendingImages`, `OMP_IMAGES.normalizeImage` (the edge cap and re-encode of a paste), `appendCapped` against the latest draft, in drop order. Their batch starts before the drop stops counting, so it adds to the drop's note. Over the limit (`overCap`) and undecodable (`unreadable`) images are named in the attach note by base name. Only the normalized ImageContent stays in the draft.
+- Everything lands in the tab the drop landed in (`updateOpenDraft`); a tab closed meanwhile gets nothing back. The caret moves to the end of the text only when that tab is still on screen.
+- The mentions appear only once every preview of the drop is back (an item's kind decides whether it is mentioned at all), and the previews of one drop are held together until then, image data included.
 
 ## Token rules (`app/file-drop.js`)
 

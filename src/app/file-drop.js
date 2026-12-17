@@ -3,7 +3,9 @@
    the composer draft (docs/architecture/file-drop.md). omp reads a
    mentioned file itself when a prompt is sent, so the desktop only writes
    the mention, keeps a chip per dropped path (`draft.dropped`) and takes
-   the mention out again when the chip is removed.
+   the mention out again when the chip is removed. With Settings → Composer
+   → Dropped files on "attach image", a dropped image is attached like a
+   pasted one instead (`routeDrop`); everything else is still mentioned.
 
    The token rules mirror omp's `extractFileMentions` (oh-my-pi
    packages/coding-agent/src/utils/file-mentions.ts): a mention the desktop
@@ -94,15 +96,17 @@
   }
 
   /** What a drop event's paths become: `items` (`{ path, token, name }`, once
-   *  per token) and `unmentioned` — the names of paths no token can carry,
-   *  plus an empty name per path Rust could not read (`skipped`). */
-  function planDrop(paths, skipped) {
+   *  per path) and `unmentioned` — the names of paths no token can carry,
+   *  plus an empty name per path Rust could not read (`skipped`). With
+   *  `attach` a path no token can carry is an item too (`token: null`): its
+   *  image can still be attached (`routeDrop`). */
+  function planDrop(paths, skipped, attach = false) {
     const items = [];
     const unmentioned = Array.from({ length: skipped }, () => "");
     for (const path of paths) {
       const token = mentionToken(path);
-      if (token === null) unmentioned.push(baseName(path));
-      else if (!items.some(i => i.token === token)) items.push({ path, token, name: baseName(path) });
+      if (token === null && !attach) unmentioned.push(baseName(path));
+      else if (!items.some(i => i.path === path)) items.push({ path, token, name: baseName(path) });
     }
     return { items, unmentioned };
   }
@@ -143,6 +147,28 @@
     return { ...draft, text: removeMention(draft.text, token), dropped, historyNav: null };
   }
 
+  /** Attach mode: a drop's `items` once their previews (`previews[i]` for
+   *  `items[i]`) are back, in drop order. `images` (`{ name, image }`, the
+   *  image an ImageContent of Rust's preview data) are for the caller to
+   *  attach; `mention(draft)` is `draft` with every other item mentioned as
+   *  `dropInto` does, its chip already carrying its preview, and the names of
+   *  those no token can carry in the note. */
+  function routeDrop(items, previews) {
+    const images = [];
+    const rest = [];
+    const unmentioned = [];
+    items.forEach((item, i) => {
+      if (previews[i].kind === "image") images.push({ name: item.name, image: previews[i].image });
+      else if (item.token === null) unmentioned.push(item.name);
+      else rest.push(i);
+    });
+    const mention = draft => rest.reduce(
+      (d, i) => withPreview(d, items[i].token, previews[i]),
+      dropInto(draft, { items: rest.map(i => items[i]), unmentioned }),
+    );
+    return { images, mention };
+  }
+
   /** `run(task)` calls `task()` (it returns a promise) with at most `limit`
    *  tasks running at once, the rest in call order, and settles as the task
    *  does. Bounds how many dropped-file previews (each up to an 8 MiB image
@@ -161,6 +187,6 @@
 
   window.OMP_FILE_DROP = {
     mentionToken, baseName, appendMentions, mentionsIn, removeMention, planDrop,
-    dropInto, withPreview, withoutDropped, limitConcurrency,
+    dropInto, withPreview, withoutDropped, routeDrop, limitConcurrency,
   };
 })();

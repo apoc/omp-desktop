@@ -131,7 +131,7 @@
 .btn.queue-btn:focus-visible { outline-offset: -2px; }
 
 .composer-row {
-  display: flex; align-items: flex-end; gap: 6px;
+  display: flex; flex-direction: column; gap: 2px;
   background: var(--bg-input);
   border: 1px solid var(--line-bright);
   border-radius: 12px;
@@ -146,7 +146,9 @@
 /* ...and a disabled send button drops its fill: label and arrow take --fg. */
 .theme-ivory .composer-row .btn.primary:disabled,
 .theme-charcoal .composer-row .btn.primary:disabled { background: transparent; border-color: transparent; color: var(--fg); }
-.composer-input { flex: 1; padding: 4px 4px 4px 4px; }
+.composer-input { padding: 4px 4px 0; }
+.composer-actions { display: flex; align-items: center; gap: 6px; }
+.composer-actions-spacer { flex: 1; }
 .composer-input textarea {
   width: 100%;
   min-height: 22px; max-height: 180px;

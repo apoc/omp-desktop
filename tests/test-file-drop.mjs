@@ -199,6 +199,33 @@ check("withoutDropped takes the mention and the entry out, leaving the rest of t
   assert.deepEqual(F.mentionsIn(next.text, next.dropped).map(r => r.token), ["@/b"]);
 });
 
+check("routeDrop: images go out to attach in drop order, every other kind is mentioned with its preview", () => {
+  const items = F.planDrop(["/a/x.png", "/n.txt", "/b/y.jpg", "/big.png", "/dir", "/gone"], 0).items;
+  const img = data => ({ type: "image", mimeType: "image/png", data });
+  const previews = [
+    { kind: "image", thumb: null, image: img("X") },
+    { kind: "file", thumb: null },
+    { kind: "image", thumb: null, image: img("Y") },
+    { kind: "tooLarge", thumb: null },
+    { kind: "folder", thumb: null },
+    { kind: "missing", thumb: null },
+  ];
+  const { images, mention } = F.routeDrop(items, previews);
+  assert.deepEqual(images, [{ name: "x.png", image: img("X") }, { name: "y.jpg", image: img("Y") }]);
+  const next = mention({ ...idle, text: "see" });
+  assert.equal(next.text, "see @/n.txt @/big.png @/dir @/gone ", "the images are not mentioned");
+  assert.deepEqual(F.mentionsIn(next.text, next.dropped).map(r => r.kind), ["file", "tooLarge", "folder", "missing"]);
+  assert.equal(next.historyNav, null);
+  const odd = F.planDrop(["/n.txt", `/q "1" '2'`, `/q "1" '2'`, "S:\\p.png"], 1, true);
+  assert.deepEqual(odd.items.map(i => [i.name, i.token]), [["n.txt", "@/n.txt"], [`q "1" '2'`, null], ["p.png", null]], "attach mode keeps the paths no token can carry, once each");
+  assert.deepEqual(odd.unmentioned, [""]);
+  const routed = F.routeDrop(odd.items, [{ kind: "file", thumb: null }, { kind: "folder", thumb: null }, { kind: "image", thumb: null, image: img("P") }]);
+  assert.deepEqual(routed.images, [{ name: "p.png", image: img("P") }], "an image needs no token");
+  const noted = routed.mention(idle);
+  assert.equal(noted.text, "@/n.txt ");
+  assert.deepEqual(noted.attachNote.unmentioned, [`q "1" '2'`], "anything else without a token is reported");
+});
+
 {
   const label = "limitConcurrency: at most `limit` tasks run, the rest start in call order as one settles";
   try {

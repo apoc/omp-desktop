@@ -98,7 +98,10 @@
 
   // ── Composer draft ───────────────────────────────────────────────────
   // `pastes` maps a `[paste #N …]` token id to its collapsed text;
-  // `pendingImages` counts image preparations still in flight for the tab;
+  // `pendingImages` counts image preparations still in flight for the tab
+  // (each holds a slot under the image limit); `resolvingDrops` counts drops
+  // in attach mode (Settings → Composer → Dropped files) whose previews are
+  // not back yet — both block sending and both survive a send's reset;
   // `attachNote` lists the images recent adds did not attach (over the cap or
   // unreadable; OMP_IMAGES.addToNote) and the dropped files no `@` token can
   // carry (`unmentioned`, app/file-drop.js): a batch started with nothing in flight
@@ -115,6 +118,7 @@
     pastes: Object.freeze({}),
     pasteCounter: 0,
     pendingImages: 0,
+    resolvingDrops: 0,
     attachNote: null,
     historyNav: null,
     dropped: Object.freeze({}),

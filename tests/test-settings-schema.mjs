@@ -82,6 +82,17 @@ check("bounds come from the owning modules", () => {
   assert.deepEqual([row("fontSize").min, row("fontSize").max, row("fontSize").step], [75, 150, 5]);
 });
 
+check("the dropped-files row offers @-mention and attach image next to the image limit, defaulting to @-mention", () => {
+  const r = row("dropAction");
+  assert.equal(r.kind, "tweak");
+  assert.deepEqual(r.options.map(o => [o.value, o.label]), [["mention", "@-mention"], ["attach", "attach image"]]);
+  assert.equal(D.dropAction, "mention");
+  assert.equal(S.clamp(r, "attach"), "attach");
+  assert.equal(S.clamp(r, "inline"), "mention", "an unknown stored value falls back to the default");
+  const images = S.SECTIONS.find(s => s.id === "composer").groups.find(g => g.name === "Images");
+  assert.deepEqual(images.rows.map(x => x.id), ["imageAttachLimit", "dropAction"]);
+});
+
 check("a stale stored start screen falls back to the default", () => {
   const r = row("startScreen");
   assert.equal(S.clamp(r, "neural"), "neural");
