@@ -87,15 +87,15 @@
       || height > MAX_EDGE_PX;
   }
 
-  // Whether a drag no handler took must be refused, so the webview's own
-  // drop never navigates to it (navigation_guard.rs would open a dropped
-  // link in the system browser): a link (`text/uri-list`) off an editable
-  // field, which inserts it as text. A file is never refused here: Tauri
-  // takes every file drop before the page (docs/architecture/file-drop.md).
-  // During a drag only `types` is readable; it is an array in current
-  // engines and a DOMStringList in older WebKit, which Array.from reads too.
-  function refusesStrayDrop(dt, onEditable) {
-    return !onEditable && Array.from(dt?.types ?? []).includes("text/uri-list");
+  // What the window does with a drag event of `type` no handler took:
+  // "accept", "refuse" or null (keep the default). Rules and the Linux/GTK
+  // reason: docs/architecture/file-drop.md § Stray drops. `types` is an
+  // array, or a DOMStringList in older WebKit (Array.from reads both).
+  function dragVerdict(type, dt) {
+    const types = Array.from(dt?.types ?? []);
+    const link = types.includes("text/uri-list");
+    if (type === "drop") return link ? "refuse" : null;
+    return link || types.includes("Files") ? "accept" : null;
   }
 
   // Image Files carried by a paste DataTransfer. Engines differ on
@@ -266,7 +266,7 @@
     fitWithin,
     shrinkEdge,
     needsReencode,
-    refusesStrayDrop,
+    dragVerdict,
     imageFilesFromTransfer,
     imageFilesFromClipboardAsync,
     prepareImage,

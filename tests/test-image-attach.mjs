@@ -30,18 +30,26 @@ const file = (name, type) => ({ name, type });
 const fileItem = f => ({ kind: "file", type: f.type, getAsFile: () => f });
 // Older WebKit hands `types` over as a DOMStringList, not an array.
 const domStringList = (...xs) => ({ length: xs.length, ...xs, item: i => xs[i], contains: x => xs.includes(x) });
-check("a stray drop is refused for a link off an editable field only; a file is left to Tauri", () => {
+check("dragVerdict: a file or link drag is accepted everywhere; a link drop that reaches the page is refused everywhere", () => {
   const fileDrag = { types: ["Files"] };
   const linkDrag = { types: ["text/uri-list", "text/plain"] };
   const textDrag = { types: ["text/plain", "text/html"] };
-  assert.equal(I.refusesStrayDrop(fileDrag, false), false, "Tauri takes every file drop before the page");
-  assert.equal(I.refusesStrayDrop(fileDrag, true), false);
-  assert.equal(I.refusesStrayDrop(linkDrag, false), true, "a link dropped on the chat would open the system browser");
-  assert.equal(I.refusesStrayDrop({ types: domStringList("Files", "text/uri-list") }, false), true, "older WebKit's DOMStringList");
-  assert.equal(I.refusesStrayDrop(linkDrag, true), false, "a link dropped into the textarea goes in as text");
-  assert.equal(I.refusesStrayDrop(textDrag, false), false, "a text selection keeps the browser's handling");
-  assert.equal(I.refusesStrayDrop({}, false), false);
-  assert.equal(I.refusesStrayDrop(null, false), false);
+  for (const type of ["dragenter", "dragover"]) {
+    assert.equal(I.dragVerdict(type, fileDrag), "accept", `${type}: GTK cancels a drop whose dragover the page does not accept`);
+    assert.equal(I.dragVerdict(type, linkDrag), "accept", `${type}: a GTK file drag carries text/uri-list; on the textarea too, WebKit's edit handling does not accept it and GTK cancels the drop`);
+    assert.equal(I.dragVerdict(type, { types: domStringList("Files", "text/uri-list") }), "accept", `${type}: older WebKit's DOMStringList`);
+    assert.equal(I.dragVerdict(type, textDrag), null, `${type}: a text selection keeps the browser's handling`);
+    assert.equal(I.dragVerdict(type, null), null, type);
+  }
+  assert.equal(I.dragVerdict("drop", linkDrag), "refuse", "the accepted dragover skips WebKit's edit path, so a link drop reaching the page, on the textarea too, would load the URL");
+  assert.equal(I.dragVerdict("drop", { types: domStringList("text/uri-list") }), "refuse", "older WebKit's DOMStringList");
+  assert.equal(I.dragVerdict("drop", fileDrag), null, "Tauri takes every file drop before the page");
+  assert.equal(I.dragVerdict("drop", textDrag), null);
+  assert.equal(I.dragVerdict("drop", {}), null);
+  assert.equal(I.dragVerdict("drop", null), null);
+  // The target does not matter (the caller passes none): an editable field gets the same verdicts.
+  assert.equal(I.dragVerdict("dragover", linkDrag, true), "accept", "on the textarea GTK would cancel the drop otherwise");
+  assert.equal(I.dragVerdict("drop", linkDrag, true), "refuse", "on the textarea the URL would load otherwise");
 });
 
 check("a paste yields only its images, from items", () => {

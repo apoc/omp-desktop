@@ -195,28 +195,25 @@ function App() {
   // Behaviours live.js owns (app/session-prefs.js): it takes its keys from
   // the tweaks and acts only on a changed one.
   React.useEffect(() => { bridge?.setSessionPrefs(t); }, [bridge, t]);
-  // Refuse a link drop no handler took off an editable field
-  // (`refusesStrayDrop`), so the webview never navigates to it. A file drag
-  // is left alone: Tauri consumes every file drop before the page (on Linux
-  // the page still sees its dragenter/dragover, never the drop), so a file
-  // cannot navigate the webview (docs/architecture/file-drop.md).
+  // Drags no handler took (`OMP_IMAGES.dragVerdict`, docs/architecture/file-drop.md
+  // § Stray drops): a dragenter/dragover carrying files or a link is accepted
+  // everywhere, the textarea included — on Linux a refused dragover (or
+  // WebKit's own edit handling there) makes GTK cancel the drop before Tauri
+  // sees it — and a link drop that still reaches the page is refused
+  // everywhere, so the webview never navigates to it. So a link dragged onto
+  // the textarea is not inserted as text (on Linux Tauri consumes it anyway).
   React.useEffect(() => {
-    const { refusesStrayDrop } = window.OMP_IMAGES;
-    const { isTypingTarget } = window.OMP_KEYMAP;
-    const refuse = e => {
+    const { dragVerdict } = window.OMP_IMAGES;
+    const onDrag = e => {
       if (e.defaultPrevented) return;
-      const el = e.target;
-      const onEditable = el instanceof Element && isTypingTarget(el);
-      if (!refusesStrayDrop(e.dataTransfer, onEditable)) return;
+      const verdict = dragVerdict(e.type, e.dataTransfer);
+      if (verdict === null) return;
       e.preventDefault();
-      if (e.type === "dragover") e.dataTransfer.dropEffect = "none";
+      if (verdict === "accept") e.dataTransfer.dropEffect = "copy";
     };
-    window.addEventListener("dragover", refuse);
-    window.addEventListener("drop", refuse);
-    return () => {
-      window.removeEventListener("dragover", refuse);
-      window.removeEventListener("drop", refuse);
-    };
+    const events = ["dragenter", "dragover", "drop"];
+    events.forEach(name => window.addEventListener(name, onDrag));
+    return () => events.forEach(name => window.removeEventListener(name, onDrag));
   }, []);
 
   // Fetch OAuth providers whenever the login view opens (ensures fresh auth status)
