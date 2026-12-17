@@ -1,0 +1,48 @@
+# File drop → @-mention
+
+Files (or folders) dragged from the OS file manager onto the window become `@path` mentions in the composer draft of the tab on screen. omp reads a mentioned file itself when a *prompt* is sent (`utils/file-mentions.ts` in oh-my-pi: text, images up to 25 MB that omp resizes, PDF/Office via markit, audio, video, directories), so the desktop sends no file data. Clipboard paste and the attach-image button are unchanged: images attached as data (`images` of the RPC command), counted by Settings → Composer → Images per message. A dropped file does not count toward that limit.
+
+Code: `src-tauri/src/dropped_files.rs` (events, registry, preview command), `app/file-drop.js` (pure), `app/use-file-drop.jsx` (listeners, preview), `design/drop-chips.jsx`, `design/composer.jsx`.
+
+## Rust
+
+- `tauri.conf.json`: the main window has `"dragDropEnabled": true`. Tauri consumes every file drop natively on every platform; the page never gets the drop (on Linux it still sees a file drag's `dragenter`/`dragover`, on Windows no HTML5 drag events at all). `lib.rs` `handle_run_event` routes `RunEvent::WindowEvent { label: "main", event: WindowEvent::DragDrop(..) }` to `dropped_files::on_drag`. Without Tauri's `unstable` feature the drop arrives as a window event, never as `WebviewEvent::DragDrop`, so an `on_webview_event` handler would never see it.
+- Events, to the main webview window only: `drop://hover` `{ over: bool }` and `drop://files` `{ paths: [string], skipped: n }`. `{ over: true }` is emitted only when the drag's `Enter` carries at least one absolute path; `Leave` and `Drop` always emit `{ over: false }`. A drag of only relative paths (on Linux, a browser link, see below) shows no hover, and a drop that leaves no path and nothing skipped emits only `drop://hover` `{ over: false }`.
+- `paths` are canonical (`std::fs::canonicalize`, Windows verbatim prefix stripped by the helper `external_open.rs` uses) and UTF-8; `skipped` counts the dropped absolute paths that failed to canonicalise or are not UTF-8. A relative path is ignored: not canonicalised, not recorded, not counted. On Linux wry turns a dragged URI that is not `file://` (a link dragged from a browser) into one.
+- Registry: the canonical paths of recent drops (the latest 256), recorded before `drop://files` is emitted. It is the only way the webview can make Rust read a file: `dropped_file_preview(path)` refuses any path not in it.
+- `dropped_file_preview(path)` → `{ kind, size, mimeType, data }`. `kind` is `image` (image type by extension, at most `project_file::MAX_IMAGE_BYTES` = 8 MiB; `data` is the base64 file), `file`, `folder`, `tooLarge` (an image over the cap; no data) or `missing`.
+
+## Frontend
+
+- `useFileDrop(rootRef, enabled, onDrop)` listens to both events. They act only while the composer is shown: `enabled` is false while the Settings tab, the plan board, a modal overlay or the tab's file preview covers it (the composer stays mounted), and the composer element must have layout boxes (a full-view browser or files panel hides it with `display: none`). A hover over a hidden composer shows nothing and a drop there is ignored. `drop://files` always ends the hover. It returns whether a drag hovers, which sets `.composer.drop-on`. Unmounting removes both listeners, also when it comes before `listen` resolved.
+- A drop goes to the tab on screen when it lands (`sessionIdRef`), through `updateOpenDraft`: `OMP_FILE_DROP.dropInto` appends the tokens the text does not mention yet (`appendMentions`), adds a `draft.dropped` entry per path that has none (`{ path, name, kind: "pending", thumb: null }`, keyed by token; dropping a path again keeps its chip), and clears `historyNav`. Then `loadDropPreview(path)` calls `dropped_file_preview`, at most three at once (`limitConcurrency`: each may carry an 8 MiB image as base64), and `withPreview` fills `kind` and `thumb`: an `image` is decoded (`OMP_IMAGES.decode`) and drawn into a 96 px PNG data URL (`OMP_IMAGES.fitWithin`), and only that small URL is kept. A failed call is `missing`; an image that cannot be decoded or drawn keeps `kind: "image"` with no thumbnail. A result for an entry that was removed or sent meanwhile, or for a tab closed meanwhile, is dropped.
+- Dropped files do not touch `attachments`, `pendingImages` or the image limit. `draft.dropped` resets with the rest of the draft on send.
+
+## Token rules (`app/file-drop.js`)
+
+A token must read back through omp's `extractFileMentions` as exactly the dropped path (`tests/test-file-drop.mjs` runs a copy of omp's regexes and boundary/strip rules):
+
+1. bare `@path` when the path has no whitespace, `@`, `"`, `'`, no leading character of ``[`"'([{<]`` and no trailing character of ``[)\]}>.,;:!?"'`]``;
+2. else `@"path"` when it has no `"` and no leading or trailing whitespace (omp trims a quoted body);
+3. else `@'path'` when it has no `'` and no leading or trailing whitespace;
+4. else no token: the path is not mentioned and the composer's attach note says so ("N dropped files could not be mentioned", the names listed; `attachNote.unmentioned`).
+
+A path whose first colon follows `s` (a Windows path on drive S) has no token either: omp skips `@s:` mentions (its secrets namespace).
+
+`skipped > 0` from Rust is reported in the same note, with no names.
+
+## Chips follow the text
+
+`mentionsIn(text, draft.dropped)` lists the entries whose token the text still holds as a mention: at the start or after whitespace or one of ``([{<"'` ``, and — for a bare token — ending where omp's match ends (whitespace, `@`, the end, after trailing punctuation), so `@/a/b` is not found inside `@/a/b/c`. They are in order of first occurrence, once each. `DropChips` renders them like `.attach-chip`: a thumbnail for an image, a file / folder / warning icon and the name otherwise; the path is the tooltip. The × calls `withoutDropped`: `removeMention` takes every occurrence out with one adjacent space (never leaving a double space) and the entry goes too. Deleting the token by hand just hides the chip.
+
+## Steer and follow-up
+
+omp expands mentions only for a *prompt*. A steer or follow-up sent mid-turn is not expanded: the model gets the path text and may `read` it. This is accepted; there is no special casing.
+
+## Stray drops
+
+A link dropped on the page off an editable field is still refused by `app-live.jsx` (`OMP_IMAGES.refusesStrayDrop`), so the webview never navigates and `navigation_guard.rs` never opens it in the system browser. A file drag is not refused there: Tauri consumes every file drop, so a file cannot navigate the webview.
+
+## Platform notes
+
+Windows: with Tauri's drop on, the page receives no HTML5 drag events at all; the composer's image paste is unaffected. Linux: the page sees a file drag's `dragenter`/`dragover` but never its drop. Known limit on Linux: Tauri also consumes a link dragged from a browser onto the window (wry delivers it as a relative path, which `on_drag` ignores), so no text is inserted and nothing is mentioned. Not exercised on Windows or macOS (Linux only).

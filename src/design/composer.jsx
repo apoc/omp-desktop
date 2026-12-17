@@ -4,7 +4,8 @@
 
 const { Icon } = window;
 const { parseMentionQuery, applyMention } = window.OMP_MENTIONS;
-const { prepareImage, carriesFiles, dropHoverAfter, imageFilesFromTransfer, imageFilesFromClipboardAsync, toDataUrl, splitByRoom, appendCapped, addToNote } = window.OMP_IMAGES;
+const { prepareImage, imageFilesFromTransfer, imageFilesFromClipboardAsync, toDataUrl, splitByRoom, appendCapped, addToNote } = window.OMP_IMAGES;
+const { planDrop, dropInto, withPreview, withoutDropped, mentionsIn: droppedIn } = window.OMP_FILE_DROP;
 const { isDesktop, slashMenu, midPromptSlashToken, skillMenu, matchesQuery, insertText: slashInsertText } = window.OMP_SLASH;
 const {
   entryOf: draftEntryOf, updateEntry: updateDraftEntry, pruneEntries: pruneDrafts, DRAFT_IDLE, recallInDraft,
@@ -38,8 +39,9 @@ function hintKeyFor(actionId, fallback) {
 
 // ── The composer (input + plan/steer modes + send) ────────────────────
 // `submitKey` ("enter" | "ctrl+enter"), `pasteCollapseLines` and `imageLimit` come from the
-// tweaks (Settings › Composer); the defaults match TWEAK_DEFAULTS.
-function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePlan, planBlocked = "", goalMode = false, goalTint = false, onToggleGoal, goalBlocked = "", goalStrip = null, onOpenCmd, onOpenModel, currentModel, thinking, onLoadThinkingLevels, onSetThinking, isStreaming, backgroundWork = false, restartNote = false, onAbort, onApprove, annotationCount = 0, microcopy, onFollowUp, draftInsert, promptHistory = [], promptInsert, queue, queueSending, onRemoveQueued, onPromoteQueued, onSendQueuedNow, browserChips = [], onRemoveBrowserChip, onBrowserChipClick, fileChips = [], onRemoveFileChip, onFileChipClick, submitKey = "enter", pasteCollapseLines = 5, imageLimit = window.OMP_IMAGES.IMAGE_LIMIT_DEFAULT, liveVoice, liveError, onLiveAction, codexLogin = null, voiceSpectrum = null, dictation, dictationError, onDictationAction, dictationCompleted, onAckDictation }) {
+// tweaks (Settings › Composer); the defaults match TWEAK_DEFAULTS. `acceptsDrop` is false
+// while the Settings tab, the plan board or a modal covers the composer (a file drop then goes nowhere).
+function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePlan, planBlocked = "", goalMode = false, goalTint = false, onToggleGoal, goalBlocked = "", goalStrip = null, onOpenCmd, onOpenModel, currentModel, thinking, onLoadThinkingLevels, onSetThinking, isStreaming, backgroundWork = false, restartNote = false, onAbort, onApprove, annotationCount = 0, microcopy, onFollowUp, draftInsert, promptHistory = [], promptInsert, queue, queueSending, onRemoveQueued, onPromoteQueued, onSendQueuedNow, browserChips = [], onRemoveBrowserChip, onBrowserChipClick, fileChips = [], onRemoveFileChip, onFileChipClick, submitKey = "enter", pasteCollapseLines = 5, imageLimit = window.OMP_IMAGES.IMAGE_LIMIT_DEFAULT, acceptsDrop = true, liveVoice, liveError, onLiveAction, codexLogin = null, voiceSpectrum = null, dictation, dictationError, onDictationAction, dictationCompleted, onAckDictation }) {
   // Drafts are per tab (issue #28). The composer stays mounted across tab
   // switches and keeps one draft per session id (app/session-ui.js
   // DRAFT_IDLE): text, pending image attachments (sent alongside the next
@@ -50,7 +52,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // adds did not attach (over the cap or unreadable), which a send clears.
   // Everything below reads and writes the active tab's entry, except an
   // image preparation landing after a switch: it goes back to the tab it
-  // was started in.
+  // was started in. A file dropped onto the window lands in the tab on screen.
   const [drafts, setDrafts] = React.useState({});
   // The latest drafts, for handlers that outlive their render (an async
   // clipboard paste resolving after a slot freed up).
@@ -113,11 +115,6 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   const listRef = React.useRef(null);
   const attachCounterRef = React.useRef(0);
   const fileInputRef     = React.useRef(null);
-  // Image drop from the OS file manager (#50): the element the drag is over
-  // (`dropHoverAfter`) lives in a ref, so crossing children re-renders only
-  // when the highlight itself flips.
-  const [dropActive, setDropActive] = React.useState(false);
-  const dropHoverRef = React.useRef(null);
 
   const cmds = window.OMP_DATA?.commands || [];
 
@@ -382,6 +379,8 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
 
   // The long pastes still collapsed in the draft, for the chip strip.
   const collapsed = React.useMemo(() => pastesIn(text, draft.pastes), [text, draft.pastes]);
+  // The dropped files the text still mentions, for the chip strip.
+  const droppedRows = React.useMemo(() => droppedIn(text, draft.dropped), [text, draft.dropped]);
 
   // Applies a paste edit from session-ui.js and puts the caret where it
   // says, once the new text has rendered.
@@ -455,7 +454,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // is reported in the draft's `attachNote`; it never blocks the rest of the
   // batch.
   const addFiles = async (fileList, unreadableOnArrival = []) => {
-    // The tab this paste/pick/drop belongs to: preparation is async, and the
+    // The tab this paste/pick belongs to: preparation is async, and the
     // result must not land in whichever tab is active by then.
     const target = sessionId;
     const files = Array.from(fileList || []).filter(f => f.type.startsWith("image/"));
@@ -503,25 +502,25 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   const removeAttachment = (attId) =>
     updateDraft(sessionId, d => ({ ...d, attachments: d.attachments.filter(a => a.id !== attId) }));
 
-  // Image files dropped from the OS file manager (#50) go the paste/pick
-  // way (`addFiles`: same preparation, limits and tab); non-images are
-  // ignored. One handler for all four drag events (dragleave is not
-  // cancelable, so its preventDefault is a no-op).
-  const onFileDrag = (e) => {
-    if (!carriesFiles(e.dataTransfer)) return;
-    // On dragover, accepting the drop is what makes the drop event fire at all.
-    e.preventDefault();
-    if (e.type === "dragover") {
-      e.dataTransfer.dropEffect = "copy";
-      return;
-    }
-    dropHoverRef.current = dropHoverAfter(dropHoverRef.current, e.type, e.target);
-    setDropActive(dropHoverRef.current !== null);
-    if (e.type === "drop") {
-      addFiles(imageFilesFromTransfer(e.dataTransfer));
-      taRef.current?.focus();
+  // Files dragged onto the window (app/use-file-drop.jsx, docs/architecture/file-drop.md)
+  // become @-mentions in the draft of the tab on screen, one chip each; Rust's preview
+  // then fills in the thumbnail or kind. A tab closed meanwhile gets nothing back.
+  const onFilesDropped = ({ paths, skipped }) => {
+    const target = sessionIdRef.current;
+    const plan = planDrop(paths, skipped);
+    updateOpenDraft(target, d => dropInto(d, plan));
+    requestAnimationFrame(() => {
+      const ta = focusTextarea();
+      if (!ta) return;
+      ta.selectionStart = ta.selectionEnd = ta.value.length;
+      setCaret(ta.value.length);
+    });
+    for (const { token, path } of plan.items) {
+      window.loadDropPreview(path).then(preview => updateOpenDraft(target, d => withPreview(d, token, preview)));
     }
   };
+  const composerRef = React.useRef(null);
+  const dropActive = window.useFileDrop(composerRef, acceptsDrop, onFilesDropped);
 
   // Collapse long pastes (session-ui.js shouldCollapsePaste) into a token
   // so the textarea stays navigable; the chip strip above shows and
@@ -625,8 +624,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   const sendHints = _CMP_SEND_HINTS[submitKey] ?? _CMP_SEND_HINTS.enter;
 
   return (
-    <div className={`composer${planMode ? " plan-on" : ""}${goalTint ? " goal-on" : ""}${goalMode ? " goal-draft" : ""}${dropActive ? " drop-on" : ""}`}
-      onDragEnter={onFileDrag} onDragOver={onFileDrag} onDragLeave={onFileDrag} onDrop={onFileDrag}>
+    <div ref={composerRef} className={`composer${planMode ? " plan-on" : ""}${goalTint ? " goal-on" : ""}${goalMode ? " goal-draft" : ""}${dropActive ? " drop-on" : ""}`}>
       {planMode && (
         <div className="plan-strip">
           <Icon name="plan" size={12} color="var(--amber)" />
@@ -690,6 +688,8 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
         labelOf={mark => window.OMP_FILE_COMMENTS.chipLabel(mark, OMP_TR("explain"))}
         titleOf={_CMP_filePath}
         removeLabel={OMP_TR("remove comment")} />
+
+      <DropChips rows={droppedRows} onRemove={token => updateDraft(sessionId, d => withoutDropped(d, token))} />
 
       {(attachments.length > 0 || note) && (
         <div className="attach-strip">

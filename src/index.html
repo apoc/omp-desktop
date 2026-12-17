@@ -85,6 +85,11 @@
        before it. -->
   <script src="app/image-attach.js"></script>
 
+  <!-- Files dragged onto the window as @-mentions in the draft (docs/architecture/file-drop.md).
+       Dependency-free IIFE; composer.jsx destructures window.OMP_FILE_DROP and
+       app/use-file-drop.jsx reads it at top level, so this must load before both. -->
+  <script src="app/file-drop.js"></script>
+
   <!-- Slash-command palette: local desktop list + RPC merge/filter helpers.
        Dependency-free IIFE; composer.jsx destructures window.OMP_SLASH at
        top level, so this must load before it. live.js also reads
@@ -429,13 +434,15 @@
   <script type="text/babel" src="design/mention-menu.jsx"></script>
   <!-- Collapsed-paste chips + preview (#31), the steer / follow-up queue
        strip, the thinking pill's level menu (#10), the browser annotation
-       chips and the image attachment note; composer.jsx renders all five by
-       their global names. -->
+       chips, the image attachment note and the dropped-file chips;
+       composer.jsx renders all six by their global names. drop-chips.jsx
+       destructures window.Icon at top level. -->
   <script type="text/babel" src="design/paste-strip.jsx"></script>
   <script type="text/babel" src="design/queue-strip.jsx"></script>
   <script type="text/babel" src="design/thinking-menu.jsx"></script>
   <script type="text/babel" src="design/browser-chips.jsx"></script>
   <script type="text/babel" src="design/attach-note.jsx"></script>
+  <script type="text/babel" src="design/drop-chips.jsx"></script>
   <!-- Goal strip above the composer: app/use-goal-mode.jsx destructures
        window.GoalStrip at top level and hands it to composer.jsx as an element. -->
   <script type="text/babel" src="design/goal-strip.jsx"></script>
@@ -624,6 +631,10 @@
   <!-- Composer voice spectrum: starts/stops Rust's microphone analyser and
        keeps its newest frame in a ref; exports useVoiceSpectrum. -->
   <script type="text/babel" src="app/use-voice-spectrum.jsx"></script>
+  <!-- Composer file drop: Rust's drop://hover and drop://files events and the
+       dropped file's preview; exports useFileDrop and loadDropPreview, which
+       composer.jsx calls at render time. -->
+  <script type="text/babel" src="app/use-file-drop.jsx"></script>
   <!-- Phone publisher and actions; follows live.js and app/remote-view.js,
        exports useRemote for app-live.jsx. -->
   <script type="text/babel" src="app/use-remote.jsx"></script>

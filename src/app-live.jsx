@@ -195,9 +195,11 @@ function App() {
   // Behaviours live.js owns (app/session-prefs.js): it takes its keys from
   // the tweaks and acts only on a changed one.
   React.useEffect(() => { bridge?.setSessionPrefs(t); }, [bridge, t]);
-  // Refuse a file or link drop no handler took (`refusesStrayDrop`), so the
-  // webview never navigates to it now that Tauri's native file drop is off
-  // (#50). The composer's handlers run first and accept their own drops.
+  // Refuse a link drop no handler took off an editable field
+  // (`refusesStrayDrop`), so the webview never navigates to it. A file drag
+  // is left alone: Tauri consumes every file drop before the page (on Linux
+  // the page still sees its dragenter/dragover, never the drop), so a file
+  // cannot navigate the webview (docs/architecture/file-drop.md).
   React.useEffect(() => {
     const { refusesStrayDrop } = window.OMP_IMAGES;
     const { isTypingTarget } = window.OMP_KEYMAP;
@@ -1138,6 +1140,7 @@ function App() {
                   <Composer
                     sessionId={planKey}
                     sessionIds={sessionIds}
+                    acceptsDrop={!stab.active && !planOpen && !overlayOpen && !(preview && preview.key === planKey)}
                     liveVoice={liveVoice}
                     liveError={liveErrors[planKey]}
                     onLiveAction={handleLiveAction}

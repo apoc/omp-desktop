@@ -1,8 +1,9 @@
 /* ═════════════════════════════════════════════════════════════════════
-   app/image-attach.js — turn picked/pasted/dropped image Files (and the
-   browser panel's annotation screenshots) into omp `ImageContent` blocks
+   app/image-attach.js — turn picked/pasted image Files (and the browser
+   panel's annotation screenshots) into omp `ImageContent` blocks
    ({ type: "image", data: <base64>, mimeType }), the shape the `prompt` /
-   `steer` / `follow_up` RPC commands accept.
+   `steer` / `follow_up` RPC commands accept. Files dragged onto the window
+   are not images here: they become @-mentions (app/file-drop.js).
    ═════════════════════════════════════════════════════════════════════ */
 (function () {
   // Formats every omp provider takes as-is. Anything else a clipboard or
@@ -85,42 +86,18 @@
       || height > MAX_EDGE_PX;
   }
 
-  // During dragenter/dragover only `types` is readable — the data itself
-  // stays hidden until the drop. `types` is an array in current engines
-  // and a DOMStringList in older WebKit; Array.from reads both.
-  function carriesType(dt, type) {
-    return Array.from(dt?.types ?? []).includes(type);
-  }
-
-  // Whether a drag carries files from outside the page (the OS file
-  // manager). A text selection dragged inside the app carries no "Files",
-  // so it keeps the browser's own handling.
-  function carriesFiles(dt) {
-    return carriesType(dt, "Files");
-  }
-
   // Whether a drag no handler took must be refused, so the webview's own
   // drop never navigates to it (navigation_guard.rs would open a dropped
-  // link in the system browser). A file is refused everywhere; a link
-  // (`text/uri-list`) only off an editable field, which inserts it as text.
+  // link in the system browser): a link (`text/uri-list`) off an editable
+  // field, which inserts it as text. A file is never refused here: Tauri
+  // takes every file drop before the page (docs/architecture/file-drop.md).
+  // During a drag only `types` is readable; it is an array in current
+  // engines and a DOMStringList in older WebKit, which Array.from reads too.
   function refusesStrayDrop(dt, onEditable) {
-    return carriesFiles(dt) || (!onEditable && carriesType(dt, "text/uri-list"));
+    return !onEditable && Array.from(dt?.types ?? []).includes("text/uri-list");
   }
 
-  // The element a file drag is over inside the drop zone, after one
-  // dragenter/dragleave/drop that reached the zone (`null`: not over it).
-  // Engines fire dragenter on the new element before dragleave on the old
-  // one, so a leave only ends the hover when it leaves the element last
-  // entered, i.e. the next one is outside the zone. Unlike a depth count,
-  // this survives a leave that never arrives: one whose element was
-  // removed mid-drag goes to the detached node, not to the zone.
-  function dropHoverAfter(current, type, target) {
-    if (type === "dragenter") return target;
-    if (type === "dragleave") return target === current ? null : current;
-    return null;
-  }
-
-  // Image Files carried by a paste/drop DataTransfer. Engines differ on
+  // Image Files carried by a paste DataTransfer. Engines differ on
   // whether a pasted screenshot shows up in `items`, `files`, or both, so
   // read `items` and fall back to `files` only when it yielded nothing —
   // reading both would attach the same image twice where both are filled.
@@ -267,6 +244,7 @@
   function addToNote(note, overCap, unreadable, cap) {
     if (overCap.length + unreadable.length === 0) return note;
     return {
+      ...note,
       cap,
       overCap: [...(note?.overCap ?? []), ...overCap],
       unreadable: [...(note?.unreadable ?? []), ...unreadable],
@@ -282,13 +260,12 @@
     appendCapped,
     addToNote,
     parseDataUrl,
+    decode,
     toDataUrl,
     fitWithin,
     shrinkEdge,
     needsReencode,
-    carriesFiles,
     refusesStrayDrop,
-    dropHoverAfter,
     imageFilesFromTransfer,
     imageFilesFromClipboardAsync,
     prepareImage,

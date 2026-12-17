@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The number of images one message can carry is now a setting (Settings → Composer → Images per message, 1–25, default 10; it was a fixed 8). Browser annotation screenshots share it. A very large photo is scaled down further when needed, so a full message stays within what omp accepts.
 
+### Changed
+
+- Files dragged onto the window now go into the message as `@path` mentions instead of being attached as pictures: omp reads the file itself when the message is sent (text, images, PDFs, folders and more), the composer shows a chip with a thumbnail or a file icon, and removing the chip removes the mention. Pasting an image and the attach button work as before, and dropped files no longer count toward "Images per message". A steer or follow-up sent while omp is working carries only the path. On Linux, a link dragged from a browser onto the window is no longer inserted into the message.
+
 ### Fixed
 
 - Images added over the image limit, or ones that cannot be read, are now reported in the composer, with their names, instead of being silently left out.

@@ -767,8 +767,9 @@ await check("#89: the composer keeps a draft its submit refused", async () => {
     OMP_MENTIONS: { parseMentionQuery: () => null, applyMention: () => null },
     OMP_IMAGES: { IMAGE_LIMIT_DEFAULT: 10 },
     useActiveRowIntoView: () => {},
+    useFileDrop: () => false,
   };
-  for (const file of ["app/session-ui.js", "app/slash-commands.js", "app/message-queue.js"]) load(window, file);
+  for (const file of ["app/session-ui.js", "app/slash-commands.js", "app/message-queue.js", "app/file-drop.js"]) load(window, file);
   // One component's hooks by call order; effects never run.
   const slots = [];
   let cursor = 0;

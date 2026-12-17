@@ -8,8 +8,8 @@
   padding: 10px 16px 8px;
 }
 .composer.plan-on { background: linear-gradient(180deg, color-mix(in oklab, var(--amber) 8%, transparent), transparent); }
-/* An image file dragged over the composer (#50): the whole composer is the
-   drop target. An overlay with an inset ring, so it never shifts the layout
+/* Files dragged over the window (#50, app/use-file-drop.jsx): the whole composer
+   is the drop target. An overlay with an inset ring, so it never shifts the layout
    and never competes with the plan/goal tints for `background`. */
 .composer.drop-on::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
@@ -73,6 +73,11 @@
   color: var(--fg-2); cursor: pointer;
 }
 .attach-remove:hover { color: var(--rose); background: color-mix(in oklab, var(--rose) 15%, color-mix(in oklab, var(--bg-elevated) 70%, black)); }
+/* A dropped file without a thumbnail (DropChips): icon and name in the chip's height. */
+.attach-chip.drop-file { display: flex; align-items: center; gap: 6px; width: auto; max-width: 180px; padding: 0 24px 0 8px; background: var(--bg-elevated); font-size: var(--d-text-xs); color: var(--fg-2); }
+.attach-chip.drop-file svg { flex: none; }
+.drop-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-chip.pending { opacity: .6; }
 .attach-note { flex-basis: 100%; min-width: 0; display: flex; align-items: flex-start; gap: 6px; font-size: var(--d-text-xs); color: var(--amber); }
 .attach-note-lines { flex: 1; min-width: 0; }
 .attach-note-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

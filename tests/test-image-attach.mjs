@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Regression script for src/app/image-attach.js — which drags the composer
-// takes as an image drop (#50), and which Files a paste/drop DataTransfer
-// carries.
+// Regression script for src/app/image-attach.js — which stray drags the app
+// refuses, and which Files a paste DataTransfer carries.
 // Run: node tests/test-image-attach.mjs
 
 import assert from "node:assert/strict";
@@ -31,70 +30,21 @@ const file = (name, type) => ({ name, type });
 const fileItem = f => ({ kind: "file", type: f.type, getAsFile: () => f });
 // Older WebKit hands `types` over as a DOMStringList, not an array.
 const domStringList = (...xs) => ({ length: xs.length, ...xs, item: i => xs[i], contains: x => xs.includes(x) });
-
-check("a drag from the file manager is a file drag; a text or link drag is not", () => {
-  assert.equal(I.carriesFiles({ types: ["Files"] }), true);
-  assert.equal(I.carriesFiles({ types: domStringList("Files", "text/uri-list") }), true);
-  assert.equal(I.carriesFiles({ types: ["text/plain", "text/html"] }), false, "a text selection keeps the textarea's own drop");
-  assert.equal(I.carriesFiles({ types: ["text/uri-list"] }), false);
-  assert.equal(I.carriesFiles(null), false);
-  assert.equal(I.carriesFiles({}), false);
-});
-
-check("a stray drop is refused for a file anywhere, for a link only off an editable field", () => {
+check("a stray drop is refused for a link off an editable field only; a file is left to Tauri", () => {
   const fileDrag = { types: ["Files"] };
   const linkDrag = { types: ["text/uri-list", "text/plain"] };
   const textDrag = { types: ["text/plain", "text/html"] };
-  assert.equal(I.refusesStrayDrop(fileDrag, false), true);
-  assert.equal(I.refusesStrayDrop(fileDrag, true), true, "a file never drops into a field as navigation");
+  assert.equal(I.refusesStrayDrop(fileDrag, false), false, "Tauri takes every file drop before the page");
+  assert.equal(I.refusesStrayDrop(fileDrag, true), false);
   assert.equal(I.refusesStrayDrop(linkDrag, false), true, "a link dropped on the chat would open the system browser");
-  assert.equal(I.refusesStrayDrop({ types: domStringList("text/uri-list") }, false), true);
+  assert.equal(I.refusesStrayDrop({ types: domStringList("Files", "text/uri-list") }, false), true, "older WebKit's DOMStringList");
   assert.equal(I.refusesStrayDrop(linkDrag, true), false, "a link dropped into the textarea goes in as text");
   assert.equal(I.refusesStrayDrop(textDrag, false), false, "a text selection keeps the browser's handling");
+  assert.equal(I.refusesStrayDrop({}, false), false);
   assert.equal(I.refusesStrayDrop(null, false), false);
 });
 
-// Replays dragenter/dragleave/drop events that reached the drop zone and
-// returns the hover after each one.
-const hoverTrace = events => {
-  let cur = null;
-  return events.map(([type, target]) => (cur = I.dropHoverAfter(cur, type, target)));
-};
-
-check("crossing children inside the drop zone keeps the hover; leaving it ends it", () => {
-  const zone = {}, textarea = {}, button = {};
-  // Engines fire dragenter on the new element before dragleave on the old.
-  const trace = hoverTrace([
-    ["dragenter", zone],
-    ["dragenter", textarea], ["dragleave", zone],
-    ["dragenter", button], ["dragleave", textarea],
-    ["dragenter", zone], ["dragleave", button],
-    ["dragleave", zone],
-  ]);
-  assert.deepEqual(trace.map(h => h !== null), [true, true, true, true, true, true, true, false]);
-});
-
-check("a leave lost to a child removed mid-drag does not leave the hover stuck", () => {
-  const zone = {}, sendButton = {}, abortButton = {};
-  // The hovered send button unmounts when a turn starts: its dragleave goes
-  // to the detached node and never reaches the zone.
-  const trace = hoverTrace([
-    ["dragenter", zone],
-    ["dragenter", sendButton], ["dragleave", zone],
-    ["dragenter", abortButton],
-    ["dragenter", zone], ["dragleave", abortButton],
-    ["dragleave", zone],
-  ]);
-  assert.equal(trace.at(-1), null);
-});
-
-check("a drop ends the hover; Escape over a child does too", () => {
-  const zone = {}, textarea = {};
-  assert.equal(hoverTrace([["dragenter", zone], ["dragenter", textarea], ["dragleave", zone], ["drop", textarea]]).at(-1), null);
-  assert.equal(hoverTrace([["dragenter", zone], ["dragenter", textarea], ["dragleave", zone], ["dragleave", textarea]]).at(-1), null);
-});
-
-check("a drop yields only its images, from items", () => {
+check("a paste yields only its images, from items", () => {
   const png = file("a.png", "image/png");
   const pdf = file("b.pdf", "application/pdf");
   const dt = { items: [fileItem(png), fileItem(pdf), { kind: "string", type: "text/plain" }], files: [png, pdf] };
@@ -174,6 +124,8 @@ check("the note merges rejected names: nothing rejected keeps the note, names ar
   assert.deepEqual(I.addToNote(null, ["a.png", ""], [], 10), { cap: 10, overCap: ["a.png", ""], unreadable: [] });
   assert.deepEqual(I.addToNote(note, ["a8.png"], ["bad.png"], 10), { cap: 10, overCap: ["b0.png", "a8.png"], unreadable: ["bad.png"] }, "the latest cap wins");
   assert.deepEqual(note, { cap: 8, overCap: ["b0.png"], unreadable: [] }, "the earlier note is not mutated");
+  const dropNote = { cap: 8, overCap: [], unreadable: [], unmentioned: ["x"] };
+  assert.deepEqual(I.addToNote(dropNote, ["a.png"], [], 10).unmentioned, ["x"], "a dropped file's entry survives an image batch's rejection");
 });
 
 const setClipboard = (clipboard) => Object.defineProperty(globalThis, "navigator", { value: { clipboard }, configurable: true });

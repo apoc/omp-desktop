@@ -15,6 +15,7 @@ mod child_path;
 mod child_run;
 mod config_file;
 mod conversation_tree;
+mod dropped_files;
 mod external_open;
 mod files;
 mod git;
@@ -988,6 +989,17 @@ async fn project_file_read(
     off_ipc(move || project_file::read(&root, &path)).await?
 }
 
+/// What a dropped file is, plus the image's bytes for its thumbnail — see
+/// `dropped_files`. Refuses any path the OS drop did not deliver.
+/// `async` + `spawn_blocking`: reads up to `project_file::MAX_IMAGE_BYTES`.
+#[tauri::command]
+async fn dropped_file_preview(
+    path: String,
+    dropped: State<'_, Arc<dropped_files::DroppedFiles>>,
+) -> Result<dropped_files::DroppedPreview, String> {
+    with_blocking(&dropped, move |files| files.preview(&path)).await
+}
+
 /// Stage a file's changes — see `workspace::accept`.
 ///
 /// Runs `async` + `spawn_blocking`: `workspace::accept` shells out to
@@ -1657,6 +1669,7 @@ fn with_plugins_and_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder
         .manage(AgentBridge::new())
         .manage(GitWatcherState::new())
         .manage(OpenProjectState::new())
+        .manage(Arc::new(dropped_files::DroppedFiles::default()))
         .manage(updater::UpdaterState::default())
         .manage(CloseGuard::default())
         .manage(Arc::new(voice_spectrum::VoiceSpectrum::default()))
@@ -1736,6 +1749,7 @@ pub fn run() {
             git_browser_commit,
             git_browser_commit_file,
             project_file_read,
+            dropped_file_preview,
             pr_automation::pr_automation_snapshot,
             workspace_accept,
             workspace_reject,
@@ -1811,6 +1825,13 @@ fn handle_run_event(app: &AppHandle, event: tauri::RunEvent) {
             api.prevent_close();
             announce_held_close(app);
         }
+        // `dragDropEnabled` delivers the main window's file drags here, as a
+        // window event; Tauri never raises a `WebviewEvent` for them.
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::DragDrop(drag),
+            ..
+        } if label == "main" => dropped_files::on_drag(app, drag),
         // A quit that is not a window close (macOS Cmd+Q). `code: None` is
         // a user's request; the updater's restart and `exit` carry a code.
         // The last window closing also lands here with `None`, after the

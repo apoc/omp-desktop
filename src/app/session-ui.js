@@ -100,10 +100,14 @@
   // `pastes` maps a `[paste #N …]` token id to its collapsed text;
   // `pendingImages` counts image preparations still in flight for the tab;
   // `attachNote` lists the images recent adds did not attach (over the cap or
-  // unreadable; OMP_IMAGES.addToNote): a batch started with nothing in flight
+  // unreadable; OMP_IMAGES.addToNote) and the dropped files no `@` token can
+  // carry (`unmentioned`, app/file-drop.js): a batch started with nothing in flight
   // replaces it, overlapping batches add to it; null when none were rejected;
   // `historyNav` is the tab's prompt-history recall position (an index into
-  // the tab's history, app/prompt-history.js `step`), null when not recalling.
+  // the tab's history, app/prompt-history.js `step`), null when not recalling;
+  // `dropped` maps the `@path` token of each file dragged onto the window
+  // (app/file-drop.js) to its chip entry `{ path, name, kind, thumb }` — the
+  // chip shows only while the text still holds the token.
 
   const DRAFT_IDLE = Object.freeze({
     text: "",
@@ -113,6 +117,7 @@
     pendingImages: 0,
     attachNote: null,
     historyNav: null,
+    dropped: Object.freeze({}),
   });
 
   /** One Arrow Up (`dir` -1) / Down (+1) prompt-history recall in `draft`,

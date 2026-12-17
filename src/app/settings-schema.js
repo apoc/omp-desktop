@@ -125,7 +125,7 @@
             get max() { return sessionUi()?.PASTE_LINES_MAX ?? 50; } }),
       ] },
       { name: "Images", rows: [
-        tweak("imageAttachLimit", "slider", "Images per message", "The most images one message carries: pasted, picked or dropped images plus browser annotation screenshots. The composer names any extra ones and leaves them out. Your provider may accept fewer per request; omp then leaves out the oldest images of the conversation.", "image attachment limit screenshot paste picture",
+        tweak("imageAttachLimit", "slider", "Images per message", "The most images one message carries: pasted or picked images plus browser annotation screenshots (files dropped on the window go in as @-mentions that omp reads itself, so they don't count). The composer names any extra ones and leaves them out. Your provider may accept fewer per request; omp then leaves out the oldest images of the conversation.", "image attachment limit screenshot paste picture",
           { step: 1,
             get min() { return images()?.IMAGE_LIMIT_MIN ?? 1; },
             get max() { return images()?.IMAGE_LIMIT_MAX ?? 25; } }),

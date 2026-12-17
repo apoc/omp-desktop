@@ -63,7 +63,7 @@ impl FilePreview {
 
 /// The image MIME type for a file name, by extension; `None` for anything
 /// else. SVG is included: an `<img>` never runs its scripts.
-fn image_mime(name: &str) -> Option<&'static str> {
+pub fn image_mime(name: &str) -> Option<&'static str> {
     let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
     Some(match ext.as_str() {
         "png" => "image/png",
