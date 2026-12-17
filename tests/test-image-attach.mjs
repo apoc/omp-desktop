@@ -110,8 +110,8 @@ check("an engine that fills only `files` still yields the images", () => {
 
 const pngs = n => Array.from({ length: n }, (_, i) => file(`${i}.png`, "image/png"));
 
-check("a batch is split at the open room: 10 into an empty strip keeps 8; a full strip keeps none", () => {
-  const cap = I.MAX_ATTACHMENTS;
+check("a batch is split at the open room: 10 into an empty strip of 8 keeps 8; a full strip keeps none", () => {
+  const cap = 8;
   const ten = pngs(10);
   const empty = I.splitByRoom(ten, cap);
   assert.deepEqual(empty.kept, ten.slice(0, cap));
@@ -124,28 +124,56 @@ check("a batch is split at the open room: 10 into an empty strip keeps 8; a full
 });
 
 check("appending under the cap hands back what did not fit, and keeps the list when nothing did", () => {
-  const cap = I.MAX_ATTACHMENTS;
+  const cap = 8;
   const current = pngs(cap - 1);
   const added = pngs(3);
-  const r = I.appendCapped(current, added);
+  const r = I.appendCapped(current, added, cap);
   assert.equal(r.list.length, cap);
   assert.deepEqual(r.list.slice(0, cap - 1), current);
   assert.deepEqual(r.list[cap - 1], added[0]);
   assert.deepEqual(r.overflow, added.slice(1));
-  const none = I.appendCapped(pngs(cap), added);
+  const none = I.appendCapped(pngs(cap), added, cap);
   assert.equal(none.list.length, cap);
   assert.deepEqual(none.overflow, added);
-  const roomy = I.appendCapped([], added);
+  const roomy = I.appendCapped([], added, cap);
   assert.deepEqual(roomy, { list: added, overflow: [] });
+  const lowered = I.appendCapped(pngs(5), added, 3);
+  assert.equal(lowered.list.length, 5, "a draft over a lowered limit keeps what it has");
+  assert.deepEqual(lowered.overflow, added);
+  assert.deepEqual(I.appendCapped(pngs(5), added, 10).overflow, [], "a higher limit takes the batch");
+});
+
+check("imageLimit rounds, clamps to the Settings bounds and falls back to the default for a non-number", () => {
+  assert.deepEqual([I.IMAGE_LIMIT_DEFAULT, I.IMAGE_LIMIT_MIN, I.IMAGE_LIMIT_MAX], [10, 1, 25]);
+  assert.equal(I.imageLimit(10), 10);
+  assert.equal(I.imageLimit(1), 1);
+  assert.equal(I.imageLimit(25), 25);
+  assert.equal(I.imageLimit(0), 1);
+  assert.equal(I.imageLimit(-4), 1);
+  assert.equal(I.imageLimit(99), 25);
+  assert.equal(I.imageLimit(7.6), 8);
+  assert.equal(I.imageLimit(Infinity), 10);
+  for (const bad of [NaN, undefined, null, "12", {}]) assert.equal(I.imageLimit(bad), 10, String(bad));
+});
+
+check("shrinkEdge steps the edge down by a quarter and stops at the floor", () => {
+  assert.equal(I.shrinkEdge(2000), 1500);
+  assert.equal(I.shrinkEdge(1500), 1125);
+  let edge = 2000;
+  let steps = 0;
+  while (edge !== null) { const next = I.shrinkEdge(edge); assert.ok(next === null || (next < edge && next >= 256)); edge = next; steps++; }
+  assert.ok(steps > 1 && steps < 20, "the sequence terminates");
+  assert.equal(I.shrinkEdge(300), null, "the next step would fall below the 256 px floor");
+  assert.equal(I.shrinkEdge(256), null);
 });
 
 check("the note merges rejected names: nothing rejected keeps the note, names are appended, never replaced", () => {
-  assert.equal(I.addToNote(null, [], []), null);
-  const note = { overCap: ["b0.png"], unreadable: [] };
-  assert.equal(I.addToNote(note, [], []), note);
-  assert.deepEqual(I.addToNote(null, ["a.png", ""], []), { overCap: ["a.png", ""], unreadable: [] });
-  assert.deepEqual(I.addToNote(note, ["a8.png"], ["bad.png"]), { overCap: ["b0.png", "a8.png"], unreadable: ["bad.png"] });
-  assert.deepEqual(note, { overCap: ["b0.png"], unreadable: [] }, "the earlier note is not mutated");
+  assert.equal(I.addToNote(null, [], [], 10), null);
+  const note = { cap: 8, overCap: ["b0.png"], unreadable: [] };
+  assert.equal(I.addToNote(note, [], [], 10), note);
+  assert.deepEqual(I.addToNote(null, ["a.png", ""], [], 10), { cap: 10, overCap: ["a.png", ""], unreadable: [] });
+  assert.deepEqual(I.addToNote(note, ["a8.png"], ["bad.png"], 10), { cap: 10, overCap: ["b0.png", "a8.png"], unreadable: ["bad.png"] }, "the latest cap wins");
+  assert.deepEqual(note, { cap: 8, overCap: ["b0.png"], unreadable: [] }, "the earlier note is not mutated");
 });
 
 const setClipboard = (clipboard) => Object.defineProperty(globalThis, "navigator", { value: { clipboard }, configurable: true });

@@ -5,15 +5,15 @@
    `onChipClick` is given; it scrolls the panel to the annotated element —
    the caller decides (app-live.jsx) whether the panel is on the page the
    chip was picked from) and the `#n selector` part is mono. `dropped` is
-   how many chip screenshots would not fit the image cap if the message
-   went out now; their text blocks still go.
+   how many chip screenshots would not fit the image limit `cap` if the
+   message went out now; their text blocks still go.
 
    The files panel's marks (docs/architecture/file-comments.md) use the same
    strip with their own `iconOf`, `labelOf` (the text before " — " is mono),
    `titleOf` and `removeLabel` (translated by the caller). */
 
 const { Icon: _BC_Icon } = window;
-const { chipLabel: _BC_label, MAX_IMAGES: _BC_CAP } = window.OMP_BROWSER;
+const { chipLabel: _BC_label } = window.OMP_BROWSER;
 const _BC_web = () => "web";
 const _BC_url = (chip) => chip.pick.url;
 
@@ -29,7 +29,7 @@ function _BC_Text({ label }) {
 }
 
 function BrowserChips({
-  chips, dropped = 0, onRemove, onChipClick,
+  chips, dropped = 0, cap, onRemove, onChipClick,
   iconOf = _BC_web, labelOf = _BC_label, titleOf = _BC_url, removeLabel,
 }) {
   if (!chips.length) return null;
@@ -52,7 +52,7 @@ function BrowserChips({
       })}
       {dropped > 0 && (
         <span className="browser-chips-note">
-          {window.OMP_I18N.plural(dropped, "{n} screenshot", "{n} screenshots", { n: dropped })} · {OMP_TR("over the {cap}-image limit, the extras are not attached", { cap: _BC_CAP })}
+          {window.OMP_I18N.plural(dropped, "{n} screenshot", "{n} screenshots", { n: dropped })} · {OMP_TR("over the {cap}-image limit, the extras are not attached", { cap })}
         </span>
       )}
     </div>

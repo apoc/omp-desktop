@@ -17,7 +17,6 @@ load("src/app/constants.js");
 load("src/app/session-ui.js");
 load("src/app/project-nav.js");
 load("src/app/layout-widths.js");
-load("src/app/image-attach.js");
 load("src/app/marked-setup.js");
 load("src/app/browser.js");
 load("src/app/file-comments.js");

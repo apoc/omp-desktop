@@ -1,6 +1,6 @@
 /* attach-note.jsx — the composer's note about images recent adds did not
    attach (the draft's `attachNote`, OMP_IMAGES.addToNote): one line for the
-   images over the cap, one for the ones that could not be read, each
+   images over the limit it was refused under (`note.cap`), one for the ones that could not be read, each
    followed by the rejected file names (full list in the title). */
 
 const { Icon: _AN_Icon } = window;
@@ -11,8 +11,8 @@ function _AN_line(names, text) {
   return <div className="attach-note-line" title={full}>{full}</div>;
 }
 
-function AttachNote({ note, cap, onDismiss }) {
-  const { overCap, unreadable } = note;
+function AttachNote({ note, onDismiss }) {
+  const { overCap, unreadable, cap } = note;
   return (
     <div className="attach-note" role="status">
       <div className="attach-note-lines">

@@ -765,7 +765,7 @@ await check("#89: the composer keeps a draft its submit refused", async () => {
     OMP_I18N: { plural: (n, one, other) => other },
     OMP_KEYMAP: { hintFor: () => "", hintKeyFor: () => "", detectMac: () => false },
     OMP_MENTIONS: { parseMentionQuery: () => null, applyMention: () => null },
-    OMP_IMAGES: { MAX_ATTACHMENTS: 8 },
+    OMP_IMAGES: { IMAGE_LIMIT_DEFAULT: 10 },
     useActiveRowIntoView: () => {},
   };
   for (const file of ["app/session-ui.js", "app/slash-commands.js", "app/message-queue.js"]) load(window, file);

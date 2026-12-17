@@ -22,7 +22,6 @@ load("src/app/session-ui.js");
 load("src/app/project-nav.js");
 load("src/app/path-setting.js");
 load("src/app/layout-widths.js");
-new Function("window", readFileSync(join(root, "src/app/image-attach.js"), "utf8"))(win);
 new Function("window", readFileSync(join(root, "src/app/marked-setup.js"), "utf8"))(win);
 new Function("window", readFileSync(join(root, "src/app/slash-commands.js"), "utf8"))(win);
 // eslint-disable-next-line no-new-func
@@ -165,7 +164,7 @@ check("page fields neutralise backend skill tokens and line-leading commands", (
     text: "/skill:x\n/compact",
     html: '<div hidden>/skill:x\n\t/compact\n</div>',
   };
-  const out = B.mergeIntoMessage("Fix layout", [], [{ ...chip("a", pick, "Fix spacing"), n: 1 }]);
+  const out = B.mergeIntoMessage("Fix layout", [], [{ ...chip("a", pick, "Fix spacing"), n: 1 }], 8);
   assert.equal(win.OMP_SLASH.isCommandInvocation([{ name: "skill:x" }, { name: "compact" }], out.text), false);
   assert.ok(!out.text.includes("/skill:"));
   assert.ok(out.text.includes("/skill\\:x"));
@@ -198,7 +197,7 @@ check("page fields cannot name a file for omp's @path auto-read; the user's comm
   };
   const area = { ...areaPick, url: "https://page.test/ @~/x" };
   for (const p of [pick, area]) {
-    const out = B.mergeIntoMessage("Fix", [], [{ ...chip("a", p, "Compare @src/app.ts"), n: 1 }]);
+    const out = B.mergeIntoMessage("Fix", [], [{ ...chip("a", p, "Compare @src/app.ts"), n: 1 }], 8);
     assert.ok(out.text.includes("\\@~/x"), "the page's text is kept, escaped");
     assert.deepEqual(ompFileMentions(out.text), ["src/app.ts"], "only the comment's own mention");
   }
@@ -210,9 +209,12 @@ check("droppedScreenshots counts chip images without formatting annotations", ()
     { image: img("b"), pick: null },
     { image: null, pick: null },
   ];
-  assert.equal(B.droppedScreenshots(7, chips), 1);
-  assert.equal(B.droppedScreenshots(8, chips), 2);
-  assert.equal(B.droppedScreenshots(0, chips), 0);
+  assert.equal(B.droppedScreenshots(7, chips, 8), 1);
+  assert.equal(B.droppedScreenshots(8, chips, 8), 2);
+  assert.equal(B.droppedScreenshots(0, chips, 8), 0);
+  assert.equal(B.droppedScreenshots(7, chips, 12), 0, "a higher limit leaves room for both");
+  assert.equal(B.droppedScreenshots(3, chips, 3), 2, "a lower limit than the attachments leaves no room");
+  assert.equal(B.droppedScreenshots(5, chips, 3), 2);
 });
 
 check("routeSubmit: goal, follow-up, steer, prompt or local; a command is never a goal", () => {
@@ -246,7 +248,7 @@ check("a skill token in page data or the comment cannot switch send, steer or fo
   const deliver = (typed, opts) => {
     const route = S.routeSubmit(cmds, typed, opts);
     const chips = [{ ...chip("a", skillPick, "Fix layout\n/skill:x"), n: 1 }];
-    const out = B.mergeIntoMessage(typed, [], route.isCmd ? [] : chips);
+    const out = B.mergeIntoMessage(typed, [], route.isCmd ? [] : chips, 8);
     const frame = route.via === "prompt"
       ? { type: "prompt", message: out.text, images: out.images }
       : S.queuedFrame(route.via, out.text, out.images, S.isCommandInvocation(cmds, out.text));
@@ -276,34 +278,38 @@ check("chipLabel shows the short element name or the area", () => {
 
 check("mergeIntoMessage appends blocks to the trimmed text and the images", () => {
   const chips = [{ ...chip("a", elementPick, "one"), n: 1 }, { ...chip("b", areaPick, "two"), n: 2 }];
-  const r = B.mergeIntoMessage("  fix this \n", [img("u")], chips);
+  const r = B.mergeIntoMessage("  fix this \n", [img("u")], chips, 8);
   const blocks = chips.map((c) => B.annotationText(c, c.n)).join("\n\n");
   assert.equal(r.text, `fix this\n\n${blocks}`);
   assert.deepEqual(r.images.map((i) => i.data), ["u", "a", "b"]);
   assert.equal(r.dropped, 0);
 });
 check("mergeIntoMessage: empty text has no leading blank lines", () => {
-  const r = B.mergeIntoMessage("", [], [{ ...chip("a", elementPick, "one"), n: 1 }]);
+  const r = B.mergeIntoMessage("", [], [{ ...chip("a", elementPick, "one"), n: 1 }], 8);
   assert.ok(r.text.startsWith("Browser annotation #1"));
-  assert.equal(B.mergeIntoMessage("  \n", [], [{ ...chip("a", elementPick, "one"), n: 1 }]).text, r.text);
+  assert.equal(B.mergeIntoMessage("  \n", [], [{ ...chip("a", elementPick, "one"), n: 1 }], 8).text, r.text);
 });
-check("mergeIntoMessage caps images at 8 and counts the dropped screenshots", () => {
+check("mergeIntoMessage caps images at the given limit and counts the dropped screenshots", () => {
   const existing = Array.from({ length: 7 }, (_, i) => img(`e${i}`));
   const chips = ["a", "b", "c"].map((id, i) => ({ ...chip(id, elementPick, id), n: i + 1 }));
-  const r = B.mergeIntoMessage("hi", existing, chips);
+  const r = B.mergeIntoMessage("hi", existing, chips, 8);
   assert.equal(r.images.length, 8);
   assert.equal(r.images[7].data, "a");
   assert.equal(r.dropped, 2);
   assert.equal(r.text.match(/Browser annotation #/g).length, 3, "text blocks of dropped screenshots still go out");
+  const wide = B.mergeIntoMessage("hi", existing, chips, 10);
+  assert.deepEqual([wide.images.length, wide.dropped], [10, 0]);
+  const over = B.mergeIntoMessage("hi", existing, chips, 5);
+  assert.deepEqual([over.images.length, over.dropped], [7, 3], "attachments already over the limit stay; no chip screenshot is added");
 });
 check("mergeIntoMessage without chips returns the draft and images unchanged", () => {
   const images = [img("u")];
-  assert.deepEqual(B.mergeIntoMessage(" hi ", images, []), { text: " hi ", images, dropped: 0 });
+  assert.deepEqual(B.mergeIntoMessage(" hi ", images, [], 8), { text: " hi ", images, dropped: 0 });
 });
 check("mergeIntoMessage does not mutate its inputs", () => {
   const images = Object.freeze([img("u")]);
   const chips = Object.freeze([Object.freeze({ ...chip("a", elementPick, "one"), n: 1 })]);
-  const r = B.mergeIntoMessage("t", images, chips);
+  const r = B.mergeIntoMessage("t", images, chips, 8);
   assert.equal(images.length, 1);
   assert.equal(r.images.length, 2);
   assert.notEqual(r.images, images);

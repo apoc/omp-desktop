@@ -6,9 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The number of images one message can carry is now a setting (Settings → Composer → Images per message, 1–25, default 10; it was a fixed 8). Browser annotation screenshots share it. A very large photo is scaled down further when needed, so a full message stays within what omp accepts.
+
 ### Fixed
 
-- Images added over the 8-image limit, or ones that cannot be read, are now reported in the composer, with their names, instead of being silently left out.
+- Images added over the image limit, or ones that cannot be read, are now reported in the composer, with their names, instead of being silently left out.
 
 ## [0.16.1] - 2026-12-06
 

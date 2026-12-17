@@ -14,8 +14,8 @@
 //     keybindings) and projectAppearance (edits one project's entry; its
 //     own dot and reset) own none and never count.
 // `desc` is schema-authored text; `backtick` segments render as code.
-// Bounds of collapseAfter / promptHistoryLimit / pasteCollapseLines and the
-// fold modes come from OMP_COLLAPSE / OMP_PROMPT_HISTORY / OMP_SESSION_UI,
+// Bounds of collapseAfter / promptHistoryLimit / pasteCollapseLines / imageAttachLimit and the
+// fold modes come from OMP_COLLAPSE / OMP_PROMPT_HISTORY / OMP_SESSION_UI / OMP_IMAGES,
 // the start screens from OMP_BACKDROPS, read late (getters), as are
 // OMP_ACCENT (accent comparison), OMP_KEYMAP (shortcut keywords) and
 // TWEAK_DEFAULTS, so load order among the plain app/*.js modules does not
@@ -36,6 +36,7 @@
   const collapse = () => window.OMP_COLLAPSE;
   const history = () => window.OMP_PROMPT_HISTORY;
   const sessionUi = () => window.OMP_SESSION_UI;
+  const images = () => window.OMP_IMAGES;
   const opts = (values, labels = {}) => values.map(v => ({ value: v, label: labels[v] ?? String(v) }));
   const foldOptions = () => opts(collapse()?.MODES ?? ["auto", "open", "folded"]);
   const screenOptions = () => (window.OMP_BACKDROPS?.SCREENS ?? [{ id: "matrix", label: "Matrix", blurb: "" }])
@@ -122,6 +123,12 @@
           { step: 1, unit: " lines",
             get min() { return sessionUi()?.PASTE_LINES_MIN ?? 2; },
             get max() { return sessionUi()?.PASTE_LINES_MAX ?? 50; } }),
+      ] },
+      { name: "Images", rows: [
+        tweak("imageAttachLimit", "slider", "Images per message", "The most images one message carries: pasted, picked or dropped images plus browser annotation screenshots. The composer names any extra ones and leaves them out. Your provider may accept fewer per request; omp then leaves out the oldest images of the conversation.", "image attachment limit screenshot paste picture",
+          { step: 1,
+            get min() { return images()?.IMAGE_LIMIT_MIN ?? 1; },
+            get max() { return images()?.IMAGE_LIMIT_MAX ?? 25; } }),
       ] },
       { name: "History", rows: [
         tweak("promptHistoryLimit", "slider", "Prompt history", "How many of your prompts `↑` in the composer can recall, per tab.", "recall up arrow", {

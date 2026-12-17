@@ -16,15 +16,37 @@
   // prompt/steer/follow_up command is received) normalizes it further.
   const MAX_EDGE_PX = 2000;
 
-  // Re-encode threshold. omp resizes/re-encodes every incoming image itself
-  // on ingestion (it does not persist or echo attachments verbatim), so this
-  // isn't guarding the RPC transport — protocol v2 chunks any oversized
-  // stdout object into ≤1 MiB `rpc_chunk` frames well below
-  // `agent/reader.rs::MAX_LINE_BYTES` regardless of attachment size. It only
-  // keeps what this app base64-encodes and holds in memory/IPC reasonable.
+  // Re-encode threshold and the size bound of every prepared image
+  // (normalizeDataUrl shrinks one still above it). omp resizes/re-encodes
+  // every incoming image itself on ingestion; the stdout side needs no bound
+  // (protocol v2 chunks any oversized stdout object into ≤1 MiB `rpc_chunk`
+  // frames below `agent/reader.rs::MAX_LINE_BYTES`), but the prompt we write
+  // to omp's stdin is one record capped at 64 MiB: this bound is what keeps
+  // IMAGE_LIMIT_MAX images under it (see IMAGE_LIMIT_MAX). Raising it means
+  // lowering IMAGE_LIMIT_MAX.
   const MAX_PASSTHROUGH_BYTES = 1536 * 1024;
   const JPEG_QUALITY = 0.85;
-  const MAX_ATTACHMENTS = 8;
+  // normalizeDataUrl's size loop: each step scales the longest edge by
+  // SHRINK_STEP, down to MIN_EDGE_PX.
+  const SHRINK_STEP = 0.75;
+  const MIN_EDGE_PX = 256;
+
+  // Images one message carries: the `imageAttachLimit` tweak (Settings →
+  // Composer → Images), clamped to what Settings offers. The maximum keeps
+  // a message under omp's 64 MiB RPC input record (`MAX_RPC_REASSEMBLED_BYTES`,
+  // modes/rpc/rpc-input.ts): every prepared image is at most
+  // MAX_PASSTHROUGH_BYTES (1.5 MiB) decoded, ≈ 2 MiB as base64 —
+  // normalizeDataUrl shrinks one that is still larger — so 25 of them,
+  // ≈ 50 MiB, plus the text and page data stay under the record limit.
+  const IMAGE_LIMIT_DEFAULT = 10;
+  const IMAGE_LIMIT_MIN = 1;
+  const IMAGE_LIMIT_MAX = 25;
+
+  function imageLimit(value) {
+    const n = typeof value === "number" ? Math.round(value) : NaN;
+    if (!Number.isFinite(n)) return IMAGE_LIMIT_DEFAULT;
+    return Math.min(IMAGE_LIMIT_MAX, Math.max(IMAGE_LIMIT_MIN, n));
+  }
 
   function parseDataUrl(url) {
     const m = /^data:(image\/[^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(url ?? "");
@@ -47,6 +69,13 @@
       width:  Math.max(1, Math.round(width * scale)),
       height: Math.max(1, Math.round(height * scale)),
     };
+  }
+
+  // The next longest edge to try for an image still over
+  // MAX_PASSTHROUGH_BYTES, or null at the floor.
+  function shrinkEdge(edge) {
+    const next = Math.floor(edge * SHRINK_STEP);
+    return next < MIN_EDGE_PX ? null : next;
   }
 
   function needsReencode(mimeType, bytes, width, height) {
@@ -186,6 +215,22 @@
       out = parseDataUrl(canvas.toDataURL("image/jpeg", JPEG_QUALITY));
     }
     if (!out) throw new Error("could not encode image");
+    // A noisy photo can still be several MiB as JPEG at 2000 px: redraw
+    // smaller until it is within MAX_PASSTHROUGH_BYTES, which every
+    // prepared image must be (see IMAGE_LIMIT_MAX).
+    let edge = Math.max(width, height);
+    while (decodedSize(out.data) > MAX_PASSTHROUGH_BYTES) {
+      edge = shrinkEdge(edge);
+      if (edge === null) throw new Error("could not shrink image");
+      const size = fitWithin(w, h, edge);
+      canvas.width  = size.width; // resizing clears the canvas
+      canvas.height = size.height;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, size.width, size.height);
+      ctx.drawImage(img, 0, 0, size.width, size.height);
+      out = parseDataUrl(canvas.toDataURL("image/jpeg", JPEG_QUALITY));
+      if (!out) throw new Error("could not encode image");
+    }
     return out;
   }
 
@@ -207,33 +252,39 @@
     return { kept: files.slice(0, at), overflow: files.slice(at) };
   }
 
-  // `added` appended to `current` under MAX_ATTACHMENTS: the new list and
-  // the entries of `added` that did not fit.
-  function appendCapped(current, added) {
-    const { kept, overflow } = splitByRoom(added, MAX_ATTACHMENTS - current.length);
+  // `added` appended to `current` under `cap` images: the new list and the
+  // entries of `added` that did not fit.
+  function appendCapped(current, added, cap) {
+    const { kept, overflow } = splitByRoom(added, cap - current.length);
     return { list: kept.length > 0 ? [...current, ...kept] : current, overflow };
   }
 
   // The composer's note on images an add did not attach, with the names of
-  // the ones over the cap and of the unreadable ones (a name is "" for an
-  // image restored without one) appended to `note`. `note` itself when
-  // nothing was rejected, so callers decide whether a clean batch clears it.
-  function addToNote(note, overCap, unreadable) {
+  // the ones over the limit and of the unreadable ones (a name is "" for an
+  // image restored without one) appended to `note`, which carries the
+  // latest `cap` it was refused under. `note` itself when nothing was
+  // rejected, so callers decide whether a clean batch clears it.
+  function addToNote(note, overCap, unreadable, cap) {
     if (overCap.length + unreadable.length === 0) return note;
     return {
+      cap,
       overCap: [...(note?.overCap ?? []), ...overCap],
       unreadable: [...(note?.unreadable ?? []), ...unreadable],
     };
   }
 
   window.OMP_IMAGES = {
-    MAX_ATTACHMENTS,
+    IMAGE_LIMIT_DEFAULT,
+    IMAGE_LIMIT_MIN,
+    IMAGE_LIMIT_MAX,
+    imageLimit,
     splitByRoom,
     appendCapped,
     addToNote,
     parseDataUrl,
     toDataUrl,
     fitWithin,
+    shrinkEdge,
     needsReencode,
     carriesFiles,
     refusesStrayDrop,

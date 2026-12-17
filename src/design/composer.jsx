@@ -4,7 +4,7 @@
 
 const { Icon } = window;
 const { parseMentionQuery, applyMention } = window.OMP_MENTIONS;
-const { prepareImage, carriesFiles, dropHoverAfter, imageFilesFromTransfer, imageFilesFromClipboardAsync, toDataUrl, MAX_ATTACHMENTS, splitByRoom, appendCapped, addToNote } = window.OMP_IMAGES;
+const { prepareImage, carriesFiles, dropHoverAfter, imageFilesFromTransfer, imageFilesFromClipboardAsync, toDataUrl, splitByRoom, appendCapped, addToNote } = window.OMP_IMAGES;
 const { isDesktop, slashMenu, midPromptSlashToken, skillMenu, matchesQuery, insertText: slashInsertText } = window.OMP_SLASH;
 const {
   entryOf: draftEntryOf, updateEntry: updateDraftEntry, pruneEntries: pruneDrafts, DRAFT_IDLE, recallInDraft,
@@ -37,9 +37,9 @@ function hintKeyFor(actionId, fallback) {
 }
 
 // ── The composer (input + plan/steer modes + send) ────────────────────
-// `submitKey` ("enter" | "ctrl+enter") and `pasteCollapseLines` come from the
+// `submitKey` ("enter" | "ctrl+enter"), `pasteCollapseLines` and `imageLimit` come from the
 // tweaks (Settings › Composer); the defaults match TWEAK_DEFAULTS.
-function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePlan, planBlocked = "", goalMode = false, goalTint = false, onToggleGoal, goalBlocked = "", goalStrip = null, onOpenCmd, onOpenModel, currentModel, thinking, onLoadThinkingLevels, onSetThinking, isStreaming, backgroundWork = false, restartNote = false, onAbort, onApprove, annotationCount = 0, microcopy, onFollowUp, draftInsert, promptHistory = [], promptInsert, queue, queueSending, onRemoveQueued, onPromoteQueued, onSendQueuedNow, browserChips = [], onRemoveBrowserChip, onBrowserChipClick, fileChips = [], onRemoveFileChip, onFileChipClick, submitKey = "enter", pasteCollapseLines = 5, liveVoice, liveError, onLiveAction, codexLogin = null, voiceSpectrum = null, dictation, dictationError, onDictationAction, dictationCompleted, onAckDictation }) {
+function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePlan, planBlocked = "", goalMode = false, goalTint = false, onToggleGoal, goalBlocked = "", goalStrip = null, onOpenCmd, onOpenModel, currentModel, thinking, onLoadThinkingLevels, onSetThinking, isStreaming, backgroundWork = false, restartNote = false, onAbort, onApprove, annotationCount = 0, microcopy, onFollowUp, draftInsert, promptHistory = [], promptInsert, queue, queueSending, onRemoveQueued, onPromoteQueued, onSendQueuedNow, browserChips = [], onRemoveBrowserChip, onBrowserChipClick, fileChips = [], onRemoveFileChip, onFileChipClick, submitKey = "enter", pasteCollapseLines = 5, imageLimit = window.OMP_IMAGES.IMAGE_LIMIT_DEFAULT, liveVoice, liveError, onLiveAction, codexLogin = null, voiceSpectrum = null, dictation, dictationError, onDictationAction, dictationCompleted, onAckDictation }) {
   // Drafts are per tab (issue #28). The composer stays mounted across tab
   // switches and keeps one draft per session id (app/session-ui.js
   // DRAFT_IDLE): text, pending image attachments (sent alongside the next
@@ -56,6 +56,9 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // clipboard paste resolving after a slot freed up).
   const draftsRef = React.useRef(drafts);
   draftsRef.current = drafts;
+  // The latest image limit, for the same handlers.
+  const imageLimitRef = React.useRef(imageLimit);
+  imageLimitRef.current = imageLimit;
   const draft = draftEntryOf(drafts, sessionId, DRAFT_IDLE);
   const { text, attachments, pendingImages, attachNote: note } = draft;
   // What the draft can send. A goal needs its objective as text; a steer
@@ -305,8 +308,8 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     if (images.length === 0) return;
     const back = images.map(image => ({ id: `att-${++attachCounterRef.current}`, name: "", image, src: toDataUrl(image) }));
     updateDraft(sessionId, d => {
-      const { list, overflow } = appendCapped(d.attachments, back);
-      return { ...d, attachments: list, attachNote: noteAtStart(d, overflow.map(a => a.name)) };
+      const { list, overflow } = appendCapped(d.attachments, back, imageLimitRef.current);
+      return { ...d, attachments: list, attachNote: noteAtStart(d, overflow.map(a => a.name), imageLimitRef.current) };
     });
   }, [promptInsert?.nonce, sessionIds]);
 
@@ -443,11 +446,11 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // The note after an add batch starts and rejects `overCapNames`: replaced
   // when nothing is in flight (a clean batch clears an older note), else
   // merged so a batch still preparing keeps what it will report.
-  const noteAtStart = (d, overCapNames) =>
-    addToNote(d.pendingImages === 0 ? null : d.attachNote, overCapNames, []);
+  const noteAtStart = (d, overCapNames, cap) =>
+    addToNote(d.pendingImages === 0 ? null : d.attachNote, overCapNames, [], cap);
 
   // Pick, downscale/re-encode and queue image files as pending attachments.
-  // What is not attached — over MAX_ATTACHMENTS (in-flight preparations
+  // What is not attached — over the image limit (in-flight preparations
   // already hold slots), undecodable, or already `unreadable` on arrival —
   // is reported in the draft's `attachNote`; it never blocks the rest of the
   // batch.
@@ -458,14 +461,14 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     const files = Array.from(fileList || []).filter(f => f.type.startsWith("image/"));
     if (files.length === 0 && unreadableOnArrival.length === 0) return;
     const now = draftEntryOf(draftsRef.current, target, DRAFT_IDLE);
-    const { kept, overflow } = splitByRoom(files, MAX_ATTACHMENTS - now.attachments.length - now.pendingImages);
+    const { kept, overflow } = splitByRoom(files, imageLimitRef.current - now.attachments.length - now.pendingImages);
     const names = (list) => list.map(f => f.name);
     // Counted only while the tab is open: a paste resolved through the
     // async clipboard path may land after its tab closed.
     updateOpenDraft(target, d => ({
       ...d,
       pendingImages: d.pendingImages + kept.length,
-      attachNote: noteAtStart(d, names(overflow)),
+      attachNote: noteAtStart(d, names(overflow), imageLimitRef.current),
     }));
     let ok = [];
     const unreadable = [...unreadableOnArrival];
@@ -487,12 +490,12 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
       // without an entry rather than given one back. The note merges: other
       // batches' rejections stay.
       updateOpenDraft(target, d => {
-        const { list, overflow: late } = appendCapped(d.attachments, ok);
+        const { list, overflow: late } = appendCapped(d.attachments, ok, imageLimitRef.current);
         return {
           ...d,
           attachments: list,
           pendingImages: d.pendingImages - kept.length,
-          attachNote: addToNote(d.attachNote, names(late), unreadable),
+          attachNote: addToNote(d.attachNote, names(late), unreadable, imageLimitRef.current),
         };
       });
     }
@@ -674,7 +677,8 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
 
       <BrowserChips
         chips={browserChips}
-        dropped={window.OMP_BROWSER.droppedScreenshots(attachments.length, browserChips)}
+        dropped={window.OMP_BROWSER.droppedScreenshots(attachments.length, browserChips, imageLimit)}
+        cap={imageLimit}
         onRemove={onRemoveBrowserChip}
         onChipClick={onBrowserChipClick} />
 
@@ -697,7 +701,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
               </button>
             </div>
           ))}
-          {note && <AttachNote note={note} cap={MAX_ATTACHMENTS}
+          {note && <AttachNote note={note}
             onDismiss={() => updateDraft(sessionId, d => ({ ...d, attachNote: null }))} />}
         </div>
       )}

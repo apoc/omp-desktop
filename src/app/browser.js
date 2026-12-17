@@ -22,7 +22,6 @@
 // decided in Rust (the view holds the user's tab choice for 5 s), so there is
 // no frontend helper for it.
 (function () {
-  const MAX_IMAGES = window.OMP_IMAGES.MAX_ATTACHMENTS;
   const HTML_MAX = 1500;
   const MIN_WIDTH = 360;
   const CHAT_MIN = window.OMP_LAYOUT_WIDTHS.CHAT_MIN;
@@ -160,14 +159,15 @@
   }
 
   // Appends every chip's block to the draft and its screenshot to the
-  // images, up to the image cap. Inputs are not mutated; `dropped` counts
-  // the chip screenshots that did not fit (their text blocks still go out).
-  function mergeIntoMessage(text, images, chips) {
+  // images, up to `cap` images in all. Inputs are not mutated; `dropped`
+  // counts the chip screenshots that did not fit (their text blocks still
+  // go out).
+  function mergeIntoMessage(text, images, chips, cap) {
     if (!chips.length) return { text, images, dropped: 0 };
     const blocks = chips.map((c) => annotationText(c, c.n)).join("\n\n");
     const base = text.trim();
     const chipImages = chips.map((c) => c.image).filter(Boolean);
-    const room = Math.max(0, MAX_IMAGES - images.length);
+    const room = Math.max(0, cap - images.length);
     return {
       text: base ? `${base}\n\n${blocks}` : blocks,
       images: [...images, ...chipImages.slice(0, room)],
@@ -176,9 +176,9 @@
   }
 
   // Composer preview needs only the count, not formatted page text or images.
-  function droppedScreenshots(imageCount, chips) {
+  function droppedScreenshots(imageCount, chips, cap) {
     const count = chips.reduce((n, c) => n + Number(Boolean(c.image)), 0);
-    return Math.max(0, count - Math.max(0, MAX_IMAGES - imageCount));
+    return Math.max(0, count - Math.max(0, cap - imageCount));
   }
 
   // ---- Input ---------------------------------------------------------------
@@ -364,7 +364,6 @@
   }
 
   window.OMP_BROWSER = {
-    MAX_IMAGES,
     normalizeUrl,
     browserCommand,
     localUrl,

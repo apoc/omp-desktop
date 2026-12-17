@@ -23,7 +23,8 @@
   // transcript to the newest message;
   // `terminalScrollback` is xterm's scrollback in lines; `submitKey` is
   // "enter" | "ctrl+enter" for multi-line fields; `pasteCollapseLines` is
-  // the line count above which a paste becomes a chip; `restoreTabs`,
+  // the line count above which a paste becomes a chip; `imageAttachLimit`
+  // is the most images one message carries (OMP_IMAGES.imageLimit); `restoreTabs`,
   // `confirmBusyClose`, `autoName`, `showCompactedHistory` drive live.js;
   // `notifySound` ("off" | "background" | "always"), `soundAttention`,
   // `soundFinished` (a catalogue id or "none") and `soundVolume` (0–100) are
@@ -69,6 +70,7 @@
     "dictationAutoStop": 3,
     "voiceSpectrumBands": 64,
     "pasteCollapseLines": 5,
+    "imageAttachLimit": 10,
     "restoreTabs": true,
     "confirmBusyClose": false,
     "autoName": true,

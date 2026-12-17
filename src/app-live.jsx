@@ -45,6 +45,7 @@ const { linkClick: _fpLinkClick } = window.OMP_FILE_PREVIEW;
 
 function App() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+  const imageLimit = window.OMP_IMAGES.imageLimit(t.imageAttachLimit);
   const data          = window.OMP_DATA;
   const bridge        = window.OMP_BRIDGE;
 
@@ -525,7 +526,7 @@ function App() {
   // The tab's browser annotations and file marks go out with a submit like
   // the rest of the draft: taken at once (those added since stay for the
   // next message) and merged after the typed text and images
-  // (OMP_BROWSER.mergeIntoMessage: image cap, page data fenced and
+  // (OMP_BROWSER.mergeIntoMessage: image limit, page data fenced and
   // neutralised; then OMP_FILE_COMMENTS.mergeIntoMessage: one location
   // block per mark), so the merge never turns a message into a command. A
   // command takes none: they wait for the next message. Returns the merge
@@ -536,7 +537,7 @@ function App() {
     const marks = route.isCmd ? [] : files.marks;
     if (chips.length) browser.takeChips(chips.map(c => c.id));
     if (marks.length) files.takeMarks(marks.map(m => m.id));
-    const merged = _mergeBrowserChips(text, images ?? [], chips);
+    const merged = _mergeBrowserChips(text, images ?? [], chips, imageLimit);
     return { ...merged, text: _mergeFileMarks(merged.text, marks), chips, marks };
   };
   const startGoal = (msg, images, route) => {
@@ -1187,6 +1188,7 @@ function App() {
                     onFileChipClick={mark => filesOpenAt({ path: mark.path, range: { from: mark.from, to: mark.to } })}
                     submitKey={t.submitKey}
                     pasteCollapseLines={t.pasteCollapseLines}
+                    imageLimit={imageLimit}
                   />
                 </>)}
               </main>
