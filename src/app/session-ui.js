@@ -99,6 +99,9 @@
   // ── Composer draft ───────────────────────────────────────────────────
   // `pastes` maps a `[paste #N …]` token id to its collapsed text;
   // `pendingImages` counts image preparations still in flight for the tab;
+  // `attachNote` lists the images recent adds did not attach (over the cap or
+  // unreadable; OMP_IMAGES.addToNote): a batch started with nothing in flight
+  // replaces it, overlapping batches add to it; null when none were rejected;
   // `historyNav` is the tab's prompt-history recall position (an index into
   // the tab's history, app/prompt-history.js `step`), null when not recalling.
 
@@ -108,6 +111,7 @@
     pastes: Object.freeze({}),
     pasteCounter: 0,
     pendingImages: 0,
+    attachNote: null,
     historyNav: null,
   });
 

@@ -116,26 +116,29 @@
   // fallback for when the synchronous extraction above finds nothing —
   // Chromium/WebKit(macOS)/WebView2 already populate the synchronous
   // path and never need it.
+  // Resolves to the images as Files plus the names (`clipboard.<ext>`) of
+  // the image items whose bytes could not be read, for the caller to report.
   async function imageFilesFromClipboardAsync() {
-    if (!navigator.clipboard?.read) return [];
+    const files = [];
+    const unreadable = [];
+    if (!navigator.clipboard?.read) return { files, unreadable };
     let items;
     try {
       items = await navigator.clipboard.read();
     } catch {
-      return []; // no permission, or nothing readable — not an error the caller should surface
+      return { files, unreadable }; // no permission, or nothing readable — not an error the caller should surface
     }
-    const out = [];
     for (const item of items) {
       const type = item.types.find((t) => t.startsWith("image/"));
       if (!type) continue;
+      const name = `clipboard.${type.split("/")[1] || "png"}`;
       try {
-        const blob = await item.getType(type);
-        out.push(new File([blob], `clipboard.${type.split("/")[1] || "png"}`, { type }));
+        files.push(new File([await item.getType(type)], name, { type }));
       } catch {
-        // unreadable item — skip, don't drop the rest of the clipboard
+        unreadable.push(name); // don't drop the rest of the clipboard
       }
     }
-    return out;
+    return { files, unreadable };
   }
 
   function readAsDataUrl(file) {
@@ -198,8 +201,36 @@
     return normalizeDataUrl(toDataUrl(img), decodedSize(img.data));
   }
 
+  // The files of one add batch that fit in `room` open slots, and the rest.
+  function splitByRoom(files, room) {
+    const at = Math.max(0, room);
+    return { kept: files.slice(0, at), overflow: files.slice(at) };
+  }
+
+  // `added` appended to `current` under MAX_ATTACHMENTS: the new list and
+  // the entries of `added` that did not fit.
+  function appendCapped(current, added) {
+    const { kept, overflow } = splitByRoom(added, MAX_ATTACHMENTS - current.length);
+    return { list: kept.length > 0 ? [...current, ...kept] : current, overflow };
+  }
+
+  // The composer's note on images an add did not attach, with the names of
+  // the ones over the cap and of the unreadable ones (a name is "" for an
+  // image restored without one) appended to `note`. `note` itself when
+  // nothing was rejected, so callers decide whether a clean batch clears it.
+  function addToNote(note, overCap, unreadable) {
+    if (overCap.length + unreadable.length === 0) return note;
+    return {
+      overCap: [...(note?.overCap ?? []), ...overCap],
+      unreadable: [...(note?.unreadable ?? []), ...unreadable],
+    };
+  }
+
   window.OMP_IMAGES = {
     MAX_ATTACHMENTS,
+    splitByRoom,
+    appendCapped,
+    addToNote,
     parseDataUrl,
     toDataUrl,
     fitWithin,

@@ -4,7 +4,7 @@
 
 const { Icon } = window;
 const { parseMentionQuery, applyMention } = window.OMP_MENTIONS;
-const { prepareImage, carriesFiles, dropHoverAfter, imageFilesFromTransfer, imageFilesFromClipboardAsync, toDataUrl, MAX_ATTACHMENTS } = window.OMP_IMAGES;
+const { prepareImage, carriesFiles, dropHoverAfter, imageFilesFromTransfer, imageFilesFromClipboardAsync, toDataUrl, MAX_ATTACHMENTS, splitByRoom, appendCapped, addToNote } = window.OMP_IMAGES;
 const { isDesktop, slashMenu, midPromptSlashToken, skillMenu, matchesQuery, insertText: slashInsertText } = window.OMP_SLASH;
 const {
   entryOf: draftEntryOf, updateEntry: updateDraftEntry, pruneEntries: pruneDrafts, DRAFT_IDLE, recallInDraft,
@@ -46,13 +46,18 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // message), collapsed pastes, the prompt-history recall position, and the
   // count of image preparations still in flight — sendWith blocks while
   // that is nonzero, so a fast Enter can't race ahead of a paste/pick and
-  // ship the image on the *next* message.
+  // ship the image on the *next* message — and the note on images recent
+  // adds did not attach (over the cap or unreadable), which a send clears.
   // Everything below reads and writes the active tab's entry, except an
   // image preparation landing after a switch: it goes back to the tab it
   // was started in.
   const [drafts, setDrafts] = React.useState({});
+  // The latest drafts, for handlers that outlive their render (an async
+  // clipboard paste resolving after a slot freed up).
+  const draftsRef = React.useRef(drafts);
+  draftsRef.current = drafts;
   const draft = draftEntryOf(drafts, sessionId, DRAFT_IDLE);
-  const { text, attachments, pendingImages } = draft;
+  const { text, attachments, pendingImages, attachNote: note } = draft;
   // What the draft can send. A goal needs its objective as text; a steer
   // (mid-turn) can be images, browser annotation chips or file marks alone
   // — app-live merges the chips and marks into the message; a plain send
@@ -299,7 +304,10 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     const images = promptInsert.images ?? [];
     if (images.length === 0) return;
     const back = images.map(image => ({ id: `att-${++attachCounterRef.current}`, name: "", image, src: toDataUrl(image) }));
-    updateDraft(sessionId, d => ({ ...d, attachments: [...d.attachments, ...back].slice(0, MAX_ATTACHMENTS) }));
+    updateDraft(sessionId, d => {
+      const { list, overflow } = appendCapped(d.attachments, back);
+      return { ...d, attachments: list, attachNote: noteAtStart(d, overflow.map(a => a.name)) };
+    });
   }, [promptInsert?.nonce, sessionIds]);
 
   const execCmd = (cmd) => {
@@ -432,30 +440,43 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   };
   const send = () => sendWith(onSend);
 
+  // The note after an add batch starts and rejects `overCapNames`: replaced
+  // when nothing is in flight (a clean batch clears an older note), else
+  // merged so a batch still preparing keeps what it will report.
+  const noteAtStart = (d, overCapNames) =>
+    addToNote(d.pendingImages === 0 ? null : d.attachNote, overCapNames, []);
+
   // Pick, downscale/re-encode and queue image files as pending attachments.
-  // Silently drops files that fail to decode, and drops any that would push
-  // the batch over MAX_ATTACHMENTS, rather than blocking the rest: keep what
-  // fits, drop the rest of this paste/pick/drop silently (the user can always
-  // attach the dropped ones separately).
-  const addFiles = async (fileList) => {
+  // What is not attached — over MAX_ATTACHMENTS (in-flight preparations
+  // already hold slots), undecodable, or already `unreadable` on arrival —
+  // is reported in the draft's `attachNote`; it never blocks the rest of the
+  // batch.
+  const addFiles = async (fileList, unreadableOnArrival = []) => {
     // The tab this paste/pick/drop belongs to: preparation is async, and the
     // result must not land in whichever tab is active by then.
     const target = sessionId;
     const files = Array.from(fileList || []).filter(f => f.type.startsWith("image/"));
-    const room  = MAX_ATTACHMENTS - attachments.length;
-    if (files.length === 0 || room <= 0) return;
-    const slice = files.slice(0, room);
+    if (files.length === 0 && unreadableOnArrival.length === 0) return;
+    const now = draftEntryOf(draftsRef.current, target, DRAFT_IDLE);
+    const { kept, overflow } = splitByRoom(files, MAX_ATTACHMENTS - now.attachments.length - now.pendingImages);
+    const names = (list) => list.map(f => f.name);
     // Counted only while the tab is open: a paste resolved through the
     // async clipboard path may land after its tab closed.
-    updateOpenDraft(target, d => ({ ...d, pendingImages: d.pendingImages + slice.length }));
+    updateOpenDraft(target, d => ({
+      ...d,
+      pendingImages: d.pendingImages + kept.length,
+      attachNote: noteAtStart(d, names(overflow)),
+    }));
     let ok = [];
+    const unreadable = [...unreadableOnArrival];
     try {
-      const prepared = await Promise.all(slice.map(async (file) => {
+      const prepared = await Promise.all(kept.map(async (file) => {
         try {
           const image = await prepareImage(file);
           return { id: `att-${++attachCounterRef.current}`, name: file.name, image, src: toDataUrl(image) };
         } catch {
-          return null; // undecodable file — drop, don't block the rest of the batch
+          unreadable.push(file.name); // undecodable file — reported, doesn't block the rest of the batch
+          return null;
         }
       }));
       ok = prepared.filter(Boolean);
@@ -463,12 +484,17 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
       // Cap against the latest entry, not the `attachments` this call closed
       // over — a concurrent addFiles (fast double-paste) may have already
       // appended by the time this resolves. A tab closed meanwhile is left
-      // without an entry rather than given one back.
-      updateOpenDraft(target, d => ({
-        ...d,
-        attachments: ok.length > 0 ? [...d.attachments, ...ok].slice(0, MAX_ATTACHMENTS) : d.attachments,
-        pendingImages: d.pendingImages - slice.length,
-      }));
+      // without an entry rather than given one back. The note merges: other
+      // batches' rejections stay.
+      updateOpenDraft(target, d => {
+        const { list, overflow: late } = appendCapped(d.attachments, ok);
+        return {
+          ...d,
+          attachments: list,
+          pendingImages: d.pendingImages - kept.length,
+          attachNote: addToNote(d.attachNote, names(late), unreadable),
+        };
+      });
     }
   };
   const removeAttachment = (attId) =>
@@ -517,7 +543,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
       // synchronous default action to block when the sync DataTransfer
       // carried no image, and on engines where the sync path already
       // works this resolves to zero files and is a no-op.
-      imageFilesFromClipboardAsync().then((files) => { if (files.length > 0) addFiles(files); });
+      imageFilesFromClipboardAsync().then(({ files, unreadable }) => addFiles(files, unreadable));
     }
     if (!shouldCollapsePaste(raw, pasteCollapseLines)) return; // short — let browser handle normally
     e.preventDefault();
@@ -661,7 +687,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
         titleOf={_CMP_filePath}
         removeLabel={OMP_TR("remove comment")} />
 
-      {attachments.length > 0 && (
+      {(attachments.length > 0 || note) && (
         <div className="attach-strip">
           {attachments.map(a => (
             <div className="attach-chip" key={a.id}>
@@ -671,6 +697,8 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
               </button>
             </div>
           ))}
+          {note && <AttachNote note={note} cap={MAX_ATTACHMENTS}
+            onDismiss={() => updateDraft(sessionId, d => ({ ...d, attachNote: null }))} />}
         </div>
       )}
 

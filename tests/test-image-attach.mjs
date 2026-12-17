@@ -108,4 +108,70 @@ check("an engine that fills only `files` still yields the images", () => {
   assert.deepEqual(I.imageFilesFromTransfer(null), []);
 });
 
+const pngs = n => Array.from({ length: n }, (_, i) => file(`${i}.png`, "image/png"));
+
+check("a batch is split at the open room: 10 into an empty strip keeps 8; a full strip keeps none", () => {
+  const cap = I.MAX_ATTACHMENTS;
+  const ten = pngs(10);
+  const empty = I.splitByRoom(ten, cap);
+  assert.deepEqual(empty.kept, ten.slice(0, cap));
+  assert.deepEqual(empty.overflow, ten.slice(cap));
+  const full = I.splitByRoom(ten, 0);
+  assert.deepEqual(full.kept, []);
+  assert.equal(full.overflow.length, 10);
+  assert.deepEqual(I.splitByRoom(ten, -3).kept, [], "negative room (in-flight claims exceed the cap) keeps none");
+  assert.deepEqual(I.splitByRoom(pngs(2), cap).overflow, []);
+});
+
+check("appending under the cap hands back what did not fit, and keeps the list when nothing did", () => {
+  const cap = I.MAX_ATTACHMENTS;
+  const current = pngs(cap - 1);
+  const added = pngs(3);
+  const r = I.appendCapped(current, added);
+  assert.equal(r.list.length, cap);
+  assert.deepEqual(r.list.slice(0, cap - 1), current);
+  assert.deepEqual(r.list[cap - 1], added[0]);
+  assert.deepEqual(r.overflow, added.slice(1));
+  const none = I.appendCapped(pngs(cap), added);
+  assert.equal(none.list.length, cap);
+  assert.deepEqual(none.overflow, added);
+  const roomy = I.appendCapped([], added);
+  assert.deepEqual(roomy, { list: added, overflow: [] });
+});
+
+check("the note merges rejected names: nothing rejected keeps the note, names are appended, never replaced", () => {
+  assert.equal(I.addToNote(null, [], []), null);
+  const note = { overCap: ["b0.png"], unreadable: [] };
+  assert.equal(I.addToNote(note, [], []), note);
+  assert.deepEqual(I.addToNote(null, ["a.png", ""], []), { overCap: ["a.png", ""], unreadable: [] });
+  assert.deepEqual(I.addToNote(note, ["a8.png"], ["bad.png"]), { overCap: ["b0.png", "a8.png"], unreadable: ["bad.png"] });
+  assert.deepEqual(note, { overCap: ["b0.png"], unreadable: [] }, "the earlier note is not mutated");
+});
+
+const setClipboard = (clipboard) => Object.defineProperty(globalThis, "navigator", { value: { clipboard }, configurable: true });
+const item = (types, getType) => ({ types, getType });
+
+await (async () => {
+  try {
+    setClipboard(undefined);
+    assert.deepEqual(await I.imageFilesFromClipboardAsync(), { files: [], unreadable: [] });
+    setClipboard({ read: async () => { throw new Error("denied"); } });
+    assert.deepEqual(await I.imageFilesFromClipboardAsync(), { files: [], unreadable: [] }, "a refused read is not reported");
+    setClipboard({
+      read: async () => [
+        item(["text/plain"], async () => { throw new Error("not asked"); }),
+        item(["image/png"], async () => new Blob(["x"], { type: "image/png" })),
+        item(["image/jpeg"], async () => { throw new Error("unreadable"); }),
+      ],
+    });
+    const r = await I.imageFilesFromClipboardAsync();
+    assert.deepEqual(r.files.map(f => f.name), ["clipboard.png"]);
+    assert.deepEqual(r.unreadable, ["clipboard.jpeg"], "an image item whose bytes cannot be read is reported, the rest still attach");
+  } catch (err) {
+    console.error("FAILED: imageFilesFromClipboardAsync");
+    throw err;
+  }
+  passed++;
+})();
+
 console.log(`image-attach: ${passed} checks passed`);

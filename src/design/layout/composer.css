@@ -73,6 +73,11 @@
   color: var(--fg-2); cursor: pointer;
 }
 .attach-remove:hover { color: var(--rose); background: color-mix(in oklab, var(--rose) 15%, color-mix(in oklab, var(--bg-elevated) 70%, black)); }
+.attach-note { flex-basis: 100%; min-width: 0; display: flex; align-items: flex-start; gap: 6px; font-size: var(--d-text-xs); color: var(--amber); }
+.attach-note-lines { flex: 1; min-width: 0; }
+.attach-note-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-note-dismiss { flex: none; padding: 2px; border: none; background: none; color: inherit; cursor: pointer; opacity: .7; }
+.attach-note-dismiss:hover { opacity: 1; }
 
 /* Collapsed long pastes (#31): a chip per token, plus the open one's text. */
 .paste-chip {
