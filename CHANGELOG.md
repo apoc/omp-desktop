@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Each message draft has its own undo (Ctrl+Z or Cmd+Z) and redo (Ctrl+Shift+Z, Cmd+Shift+Z or Ctrl+Y) history, including collapsed pastes. Sending a message clears that draft’s history.
+
 ## [0.17.0] - 2026-12-18
 
 ### Added

@@ -124,6 +124,48 @@
     dropped: Object.freeze({}),
   });
 
+  // Only text and its paste payloads travel through history. Never roll
+  // back asynchronous attachment work or retain images in an undo stack.
+  function snapshot({ text, pastes, pasteCounter }, selection) {
+    return { text, pastes, pasteCounter, selection: selection ?? [text.length, text.length] };
+  }
+
+  function recordEdit(draft, next, selection, input) {
+    if (draft.text === next.text) return next;
+    const { undo = [], group } = draft.edits ?? {};
+    // Consecutive typing or deletion at the same caret is one operation.
+    // Replacing a selection, pasting and app-driven edits start new steps.
+    const continuous = input && ["insertText", "deleteContentBackward", "deleteContentForward"].includes(input.type)
+      && selection && selection[0] === selection[1];
+    const join = continuous && group?.type === input.type && group.caret === selection[0]
+      && input.time - group.time < 1000;
+    return {
+      ...next,
+      edits: {
+        undo: join ? undo : [...undo.slice(-99), snapshot(draft, selection)],
+        redo: [],
+        group: continuous ? input : null,
+      },
+    };
+  }
+
+  function stepEdit(draft, redo, selection) {
+    const from = redo ? "redo" : "undo";
+    const to = redo ? "undo" : "redo";
+    const edits = draft.edits;
+    const restore = edits?.[from].at(-1);
+    if (!restore) return draft;
+    const { text, pastes, pasteCounter } = restore;
+    return {
+      ...draft, text, pastes, pasteCounter, historyNav: null,
+      edits: {
+        [from]: edits[from].slice(0, -1),
+        [to]: [...edits[to], snapshot(draft, selection)],
+        selection: restore.selection,
+      },
+    };
+  }
+
   /** One Arrow Up (`dir` -1) / Down (+1) prompt-history recall in `draft`,
    *  through `step` (app/prompt-history.js, injected so this file stays
    *  dependency-free). A recall starts only from an empty composer, as in
@@ -249,14 +291,14 @@
     if (!item || !liveIds.includes(item.sessionId) || typeof item.text !== "string" || !item.text) return drafts;
     return updateEntry(drafts, item.sessionId, DRAFT_IDLE, draft => {
       const separator = draft.text && !/\s$/.test(draft.text) && !/^\s/.test(item.text) ? " " : "";
-      return { ...draft, text: draft.text + separator + item.text, historyNav: null };
+      return recordEdit(draft, { ...draft, text: draft.text + separator + item.text, historyNav: null });
     });
   }
 
   window.OMP_SESSION_UI = {
     entryOf, updateEntry, pruneEntries, seedEntries,
     PLAN_IDLE, togglePlan, enterPlan, approvePlan, annotatePlan, markPlanSent,
-    DRAFT_IDLE, recallInDraft,
+    DRAFT_IDLE, recallInDraft, recordEdit, stepEdit,
     appendDictation,
     PASTE_LINES_MIN, PASTE_LINES_MAX,
     normalizePaste, shouldCollapsePaste, collapsePaste, pastesIn, expandPastes, inlinePaste,

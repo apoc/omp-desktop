@@ -200,6 +200,14 @@ function composerHarness({ dropAction, imageLimit } = {}) {
   };
   return {
     render, previews, sent, frames,
+    key: (sessionId, key, modifiers) => {
+      let prevented = false;
+      find(render(sessionId).tree, n => n.type === "textarea").props.onKeyDown({
+        key, ...modifiers, preventDefault() { prevented = true; },
+      });
+      assert.ok(prevented);
+      return render(sessionId).text;
+    },
     drop: payload => onDrop(payload),
     type: (sessionId, value) => find(render(sessionId).tree, n => n.type === "textarea").props.onChange({ target: { value, selectionStart: value.length } }),
     paste: (sessionId, names) => {
@@ -219,6 +227,25 @@ function composerHarness({ dropAction, imageLimit } = {}) {
     drafts: () => slots[0],
   };
 }
+
+await check("composer: undo and redo are per tab and stop at a send or divergent edit", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "first");
+  h.type("b", "other");
+  h.render("a");
+  h.drop({ paths: ["/x.png"], skipped: 0 });
+  const dropped = h.render("a").text;
+  assert.equal(h.key("a", "z", ctrl), "first");
+  assert.equal(h.key("b", "z", { metaKey: true }), "");
+  assert.equal(h.key("a", "y", ctrl), dropped);
+  assert.equal(h.key("b", "Z", { metaKey: true, shiftKey: true }), "other");
+  assert.equal(h.key("a", "z", ctrl), "first");
+  h.type("a", "new");
+  assert.equal(h.key("a", "Z", { ...ctrl, shiftKey: true }), "new");
+  h.send("a");
+  assert.equal(h.key("a", "z", ctrl), "");
+});
 
 await check("composer: a drop's preview lands in the tab it was dropped in after a tab switch", async () => {
   const h = composerHarness();

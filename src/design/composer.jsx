@@ -75,16 +75,21 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   const hasText = !!text.trim();
   const steerable = goalMode ? hasText : hasText || attachments.length > 0 || browserChips.length > 0 || fileChips.length > 0;
   const sendable = steerable || (!goalMode && planMode && annotationCount > 0);
-  const updateDraft = (id, fn) => setDrafts(m => updateDraftEntry(m, id, DRAFT_IDLE, fn));
+  const taRef = React.useRef(null);
+  const selectionOf = ta => ta && [ta.selectionStart, ta.selectionEnd];
+  const changeDraft = (id, fn) => setDrafts(m => updateDraftEntry(m, id, DRAFT_IDLE, fn));
+  const updateDraft = (id, fn, selection = selectionOf(taRef.current), input) =>
+    changeDraft(id, d => window.OMP_SESSION_UI.recordEdit(d, fn(d), selection, input));
   // Any text edit ends a prompt-history recall; only the recall step itself
   // (onKey) writes `historyNav` alongside the text.
-  const setText = (next) => updateDraft(sessionId, d => ({ ...d, text: next, historyNav: null }));
+  const setText = (next, selection, input) =>
+    updateDraft(sessionId, d => ({ ...d, text: next, historyNav: null }), selection, input);
   // Open tab ids, also read when an image preparation lands: a tab closed
   // meanwhile must not get its entry back.
   const sessionIdsRef = React.useRef(sessionIds);
   sessionIdsRef.current = sessionIds;
   const updateOpenDraft = (id, fn) => setDrafts(m => (sessionIdsRef.current?.includes(id)
-    ? updateDraftEntry(m, id, DRAFT_IDLE, fn)
+    ? updateDraftEntry(m, id, DRAFT_IDLE, d => window.OMP_SESSION_UI.recordEdit(d, fn(d)))
     : m));
   const sessionIdRef = React.useRef(sessionId);
   sessionIdRef.current = sessionId;
@@ -112,7 +117,6 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     send();
   }, [drafts, sessionId]);
   const [activeIdx, setActiveIdx] = React.useState(0);
-  const taRef   = React.useRef(null);
   // Prompt-history recall (issues #16, #55, Arrow Up/Down): the recall
   // position lives in the tab's draft entry (`historyNav`, an index into the
   // tab's history, null = not recalling), so each tab keeps its own recall.
@@ -135,6 +139,34 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   const mentionListRef = React.useRef(null);
   const mentionReqRef  = React.useRef(0);
 
+  // Native history belongs to the shared textarea, not the active draft,
+  // and misses programmatic edits (e.g. collapsed pastes).
+  const beforeEdit = React.useRef(null);
+  const moveHistory = (redo) => {
+    const selection = selectionOf(taRef.current);
+    changeDraft(sessionId, d => window.OMP_SESSION_UI.stepEdit(d, redo, selection));
+  };
+  React.useLayoutEffect(() => {
+    const ta = taRef.current;
+    beforeEdit.current = null;
+    const beforeInput = e => {
+      if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
+        e.preventDefault();
+        moveHistory(e.inputType === "historyRedo");
+      } else {
+        beforeEdit.current = selectionOf(ta);
+      }
+    };
+    ta.addEventListener("beforeinput", beforeInput);
+    return () => ta.removeEventListener("beforeinput", beforeInput);
+  }, [sessionId]);
+  React.useLayoutEffect(() => {
+    const selection = draft.edits?.selection;
+    if (!selection) return;
+    taRef.current.setSelectionRange(...selection);
+    setCaret(selection[0]);
+  }, [draft.edits]);
+
   const mentionRange = React.useMemo(() => parseMentionQuery(text, caret), [text, caret]);
   const mentionKey    = mentionRange ? `${mentionRange.start}:${mentionRange.query}` : null;
   const showMention   = mentionRange !== null && mentionItems.length > 0 && mentionDismissedKey !== mentionKey;
@@ -142,11 +174,11 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // A tab switch swaps the draft under the textarea: the caret, the slash
   // selection and the mention list (fetched from the other tab's project)
   // all described the previous tab. A layout effect, so nothing flashes
-  // against the new draft; setting the textarea's value has already put
-  // the native caret at its end. The mention fetch below re-runs on the
+  // against the new draft; a restored selection takes precedence over
+  // the default end position. The mention fetch below re-runs on the
   // switch for the same reason.
   React.useLayoutEffect(() => {
-    setCaret(text.length);
+    setCaret(draft.edits?.selection?.[0] ?? text.length);
     setActiveIdx(0);
     setMentionItems([]);
     setMentionDismissedKey(null);
@@ -338,7 +370,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     // <objective>` puts the objective back into the composer in goal mode.
     const args = expandPastes(/^\/\S*\s+([\s\S]*)$/.exec(text)?.[1]?.trim() ?? "", draft.pastes);
     if (onPick?.(cmd, args) === false) return;
-    updateDraft(sessionId, d => ({ ...d, text: "", pastes: DRAFT_IDLE.pastes, pasteCounter: 0 }));
+    changeDraft(sessionId, d => ({ ...d, text: "", pastes: DRAFT_IDLE.pastes, pasteCounter: 0, edits: null, historyNav: null }));
     setActiveIdx(0);
     setMentionDismissedKey(null);
   };
@@ -426,7 +458,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     // recall. The in-flight counts are kept: an async-clipboard paste
     // can have queued its increment after the render this send read, and
     // its decrement still lands later.
-    updateDraft(sessionId, d => ({ ...DRAFT_IDLE, pendingImages: d.pendingImages, resolvingDrops: d.resolvingDrops }));
+    changeDraft(sessionId, d => ({ ...DRAFT_IDLE, pendingImages: d.pendingImages, resolvingDrops: d.resolvingDrops }));
     setMentionDismissedKey(null);
     setSlashDismissedKey(null);
     requestAnimationFrame(() => taRef.current?.focus());
@@ -583,6 +615,14 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   };
 
   const onKey = (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.nativeEvent?.isComposing) {
+      const key = e.key.toLowerCase();
+      if (key === "z" || (key === "y" && e.ctrlKey && !e.shiftKey)) {
+        e.preventDefault();
+        moveHistory(e.shiftKey || key === "y");
+        return;
+      }
+    }
     if (showMention) {
       if (e.key === "ArrowDown") { e.preventDefault(); setMentionActiveIdx(i => (i + 1) % mentionItems.length); return; }
       if (e.key === "ArrowUp")   { e.preventDefault(); setMentionActiveIdx(i => (i - 1 + mentionItems.length) % mentionItems.length); return; }
@@ -753,7 +793,12 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
                   : (microcopy?.paletteTip ? OMP_TR(microcopy.paletteTip) : `${OMP_TR("what should we ship?")}  ·  ${OMP_TR("/ for commands")}${bridgeHint ? `  ·  ${bridgeHint} ${OMP_TR("for the bridge")}` : ""}`)
             }
             value={text}
-            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); }}
+            onChange={(e) => {
+              const { value, selectionStart } = e.target;
+              setText(value, beforeEdit.current, { type: e.nativeEvent?.inputType, time: e.timeStamp, caret: selectionStart });
+              beforeEdit.current = null;
+              setCaret(selectionStart);
+            }}
             onSelect={(e) => setCaret(e.target.selectionStart)}
             onKeyDown={onKey}
             onPaste={onPaste}
