@@ -88,9 +88,8 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // meanwhile must not get its entry back.
   const sessionIdsRef = React.useRef(sessionIds);
   sessionIdsRef.current = sessionIds;
-  const updateOpenDraft = (id, fn) => setDrafts(m => (sessionIdsRef.current?.includes(id)
-    ? updateDraftEntry(m, id, DRAFT_IDLE, d => window.OMP_SESSION_UI.recordEdit(d, fn(d)))
-    : m));
+  const updateOpenDraft = (id, fn) =>
+    updateDraft(id, d => sessionIdsRef.current?.includes(id) ? fn(d) : d, null);
   const sessionIdRef = React.useRef(sessionId);
   sessionIdRef.current = sessionId;
   React.useEffect(() => { setDrafts(m => pruneDrafts(m, sessionIds)); }, [sessionIds]);
@@ -161,24 +160,19 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     return () => ta.removeEventListener("beforeinput", beforeInput);
   }, [sessionId]);
   React.useLayoutEffect(() => {
+    const ta = taRef.current;
     const selection = draft.edits?.selection;
-    if (!selection) return;
-    taRef.current.setSelectionRange(...selection);
-    setCaret(selection[0]);
-  }, [draft.edits]);
+    if (selection) ta.setSelectionRange(...selection);
+    setCaret(ta.selectionStart);
+  }, [sessionId, draft.edits?.selection]);
 
   const mentionRange = React.useMemo(() => parseMentionQuery(text, caret), [text, caret]);
   const mentionKey    = mentionRange ? `${mentionRange.start}:${mentionRange.query}` : null;
   const showMention   = mentionRange !== null && mentionItems.length > 0 && mentionDismissedKey !== mentionKey;
 
-  // A tab switch swaps the draft under the textarea: the caret, the slash
-  // selection and the mention list (fetched from the other tab's project)
-  // all described the previous tab. A layout effect, so nothing flashes
-  // against the new draft; a restored selection takes precedence over
-  // the default end position. The mention fetch below re-runs on the
-  // switch for the same reason.
+  // Clear the previous tab's slash selection and project-specific mentions
+  // before the new draft paints. The mention fetch re-runs on switch too.
   React.useLayoutEffect(() => {
-    setCaret(draft.edits?.selection?.[0] ?? text.length);
     setActiveIdx(0);
     setMentionItems([]);
     setMentionDismissedKey(null);

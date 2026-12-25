@@ -150,8 +150,7 @@
   }
 
   function stepEdit(draft, redo, selection) {
-    const from = redo ? "redo" : "undo";
-    const to = redo ? "undo" : "redo";
+    const [from, to] = redo ? ["redo", "undo"] : ["undo", "redo"];
     const edits = draft.edits;
     const restore = edits?.[from].at(-1);
     if (!restore) return draft;
