@@ -79,6 +79,18 @@
     return found.sort((a, b) => a.at - b.at).map(f => f.row);
   }
 
+  // Preview data is shared by the draft and its reachable text snapshots.
+  function pruneDropped(draft) {
+    let dropped = draft.dropped;
+    for (const token in draft.dropped) {
+      if (occurrences(draft.text, token).length ||
+          draft.edits.undo.some(({ text }) => occurrences(text, token).length)) continue;
+      if (dropped === draft.dropped) dropped = { ...dropped };
+      delete dropped[token];
+    }
+    return dropped === draft.dropped ? draft : { ...draft, dropped };
+  }
+
   /** `text` without every mention of `token`, each with one adjacent space
    *  (the one after it, else the one before), so no double space is left. */
   function removeMention(text, token) {
@@ -134,7 +146,7 @@
   }
 
   /** `draft` with the preview result (`{ kind, thumb }`) on `token`'s entry;
-   *  untouched when the entry is gone (sent, or removed meanwhile). */
+   *  untouched when the draft or its history no longer references the entry. */
   function withPreview(draft, token, { kind, thumb }) {
     const entry = draft.dropped[token];
     if (!entry) return draft;
@@ -181,6 +193,6 @@
 
   window.OMP_FILE_DROP = {
     mentionToken, baseName, appendMentions, mentionsIn, removeMention, planDrop,
-    dropInto, withPreview, routeDrop, limitConcurrency,
+    dropInto, withPreview, pruneDropped, routeDrop, limitConcurrency,
   };
 })();

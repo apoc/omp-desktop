@@ -13,9 +13,8 @@ import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const win  = {};
-// session-ui.js is dependency-free; prompt-history.js supplies the real
-// `step` its recall helper is handed in composer.jsx.
-for (const file of ["src/app/session-ui.js", "src/app/prompt-history.js"]) {
+// Use the real dropped-file and prompt-history helpers.
+for (const file of ["src/app/session-ui.js", "src/app/file-drop.js", "src/app/prompt-history.js"]) {
   // eslint-disable-next-line no-new-func
   new Function("window", readFileSync(join(root, file), "utf8"))(win);
 }

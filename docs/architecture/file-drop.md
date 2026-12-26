@@ -45,7 +45,7 @@ A path whose first colon follows `s` (a Windows path on drive S) has no token ei
 
 ## Chips follow the text
 
-`mentionsIn(text, draft.dropped)` lists the entries whose token the text still holds as a mention: at the start or after whitespace or one of ``([{<"'` ``, and — for a bare token — ending where omp's match ends (whitespace, `@`, the end, after trailing punctuation), so `@/a/b` is not found inside `@/a/b/c`. They are in order of first occurrence, once each. `DropChips` renders them like `.attach-chip`: a thumbnail for an image, a file / folder / warning icon and the name otherwise; the path is the tooltip. The × removes every occurrence of the mention with one adjacent space (never leaving a double space). Like deleting the mention by hand, it hides the chip but keeps its preview available if the user undoes the removal.
+`mentionsIn(text, draft.dropped)` lists the entries whose token the text still holds as a mention: at the start or after whitespace or one of ``([{<"'` ``, and — for a bare token — ending where omp's match ends (whitespace, `@`, the end, after trailing punctuation), so `@/a/b` is not found inside `@/a/b/c`. They are in order of first occurrence, once each. `DropChips` renders them like `.attach-chip`: a thumbnail for an image, a file / folder / warning icon and the name otherwise; the path is the tooltip. The × removes every occurrence of the mention with one adjacent space (never leaving a double space). Like deleting the mention by hand, it hides the chip. Its preview stays available only while the mention can still be recovered with undo or redo.
 
 ## Steer and follow-up
 

@@ -132,14 +132,14 @@
 
   function recordEdit(draft, next, selection, input) {
     if (draft.text === next.text) return next;
-    const { undo = [], group } = draft.edits ?? {};
+    const { undo = [], redo, group } = draft.edits ?? {};
     // Consecutive typing or deletion at the same caret is one operation.
     // Replacing a selection, pasting and app-driven edits start new steps.
     const continuous = input && ["insertText", "deleteContentBackward", "deleteContentForward"].includes(input.type)
       && selection && selection[0] === selection[1];
     const join = continuous && group?.type === input.type && group.caret === selection[0]
       && input.time - group.time < 1000;
-    return {
+    const edited = {
       ...next,
       edits: {
         undo: join ? undo : [...undo.slice(-99), snapshot(draft, selection)],
@@ -147,6 +147,12 @@
         group: continuous ? input : null,
       },
     };
+    // Undo/redo themselves transfer snapshots, so only a new edit can
+    // discard the last text that referred to a dropped file.
+    if (redo?.length || (join ? draft.text.includes("@") : undo.length === 100)) {
+      return window.OMP_FILE_DROP.pruneDropped(edited);
+    }
+    return edited;
   }
 
   function stepEdit(draft, redo, selection) {
@@ -166,9 +172,8 @@
   }
 
   /** One Arrow Up (`dir` -1) / Down (+1) prompt-history recall in `draft`,
-   *  through `step` (app/prompt-history.js, injected so this file stays
-   *  dependency-free). A recall starts only from an empty composer, as in
-   *  omp's own editor (#55): Up on a typed draft moves the caret, it never
+   *  through `step` (app/prompt-history.js). A recall starts only from an
+   *  empty composer, as in omp's own editor (#55): Up on a typed draft moves the caret, it never
    *  replaces the draft. The recall position only means something while the
    *  text is still the entry it recalled; an edit, or the history list
    *  shrinking under it, makes the text a draft again. Returns the next

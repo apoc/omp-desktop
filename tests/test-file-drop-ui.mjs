@@ -172,7 +172,8 @@ function composerHarness({ dropAction, imageLimit } = {}) {
   let layouts = [];
   const textarea = {
     value: "", selectionStart: 0, selectionEnd: 0,
-    addEventListener() {}, removeEventListener() {},
+    addEventListener(type, fn) { this[type] = fn; },
+    removeEventListener(type) { delete this[type]; },
     setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
   };
   const React = {
@@ -238,7 +239,19 @@ function composerHarness({ dropAction, imageLimit } = {}) {
       return render(sessionId).text;
     },
     drop: payload => onDrop(payload),
-    type: (sessionId, value) => find(render(sessionId).tree, n => n.type === "textarea").props.onChange({ target: { value, selectionStart: value.length } }),
+    type: (sessionId, value, timeStamp) => {
+      const field = find(render(sessionId).tree, n => n.type === "textarea").props;
+      if (timeStamp !== undefined) textarea.beforeinput({ inputType: "insertText" });
+      textarea.value = value;
+      textarea.setSelectionRange(value.length, value.length);
+      field.onChange({ target: textarea, timeStamp, nativeEvent: { inputType: "insertText" } });
+      field.onSelect({ target: textarea });
+    },
+    select: (id, offset) => {
+      const field = find(render(id).tree, n => n.type === "textarea").props;
+      textarea.setSelectionRange(offset, offset);
+      field.onSelect({ target: textarea });
+    },
     paste: (sessionId, names) => {
       const files = names.map(name => ({ name, type: "image/png" }));
       find(render(sessionId).tree, n => n.type === "textarea").props.onPaste({
@@ -274,6 +287,42 @@ await check("composer: undo and redo are per tab and stop at a send or divergent
   assert.equal(h.key("a", "Z", { ...ctrl, shiftKey: true }), "new");
   h.send("a");
   assert.equal(h.key("a", "z", ctrl), "");
+});
+
+await check("composer: moving the caret away and back starts a new typing group", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "a", 0);
+  h.type("a", "ab", 50);
+  h.select("a", 0);
+  h.select("a", 2);
+  h.type("a", "abc", 100);
+  assert.equal(h.key("a", "z", ctrl), "ab");
+  assert.equal(h.key("a", "z", ctrl), "", "uninterrupted typing still groups");
+});
+
+await check("composer: dropped previews expire when their last history entry is discarded", async () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.render("a");
+  h.drop({ paths: ["/a.png"], skipped: 0 });
+  assert.equal(h.key("a", "z", ctrl), "");
+  h.previews[0].resolve({ kind: "image", thumb: "data:a" });
+  await flush();
+  assert.equal(h.key("a", "y", ctrl), "@/a.png ");
+  assert.equal(h.render("a").chips[0].thumb, "data:a", "redo retains the preview");
+  h.key("a", "z", ctrl);
+  h.type("a", "new");
+  assert.equal(h.drafts().a.dropped["@/a.png"], undefined, "a divergent edit discards the redo-only preview");
+
+  h.drop({ paths: ["/b.png", "/c.png"], skipped: 0 });
+  h.removeChip("a", "@/b.png");
+  const text = h.render("a").text;
+  for (let i = 0; i < 99; i++) h.type("a", text + i);
+  assert.ok(h.drafts().a.dropped["@/b.png"], "undo still reaches the removed mention");
+  h.type("a", text + "99");
+  assert.equal(h.drafts().a.dropped["@/b.png"], undefined);
+  assert.equal(h.render("a").chips[0].token, "@/c.png", "current mentions keep their preview entry");
 });
 
 await check("composer: undo restores a removed chip with the preview that arrived while hidden", async () => {

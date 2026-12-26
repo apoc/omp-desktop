@@ -375,7 +375,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     // <objective>` puts the objective back into the composer in goal mode.
     const args = expandPastes(/^\/\S*\s+([\s\S]*)$/.exec(text)?.[1]?.trim() ?? "", draft.pastes);
     if (onPick?.(cmd, args) === false) return;
-    changeDraft(sessionId, d => ({ ...d, text: "", pastes: DRAFT_IDLE.pastes, pasteCounter: 0, edits: null, historyNav: null }));
+    changeDraft(sessionId, d => ({ ...d, text: "", pastes: DRAFT_IDLE.pastes, pasteCounter: 0, dropped: DRAFT_IDLE.dropped, edits: null, historyNav: null }));
     setActiveIdx(0);
     setMentionDismissedKey(null);
   };
@@ -806,7 +806,16 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
               beforeEdit.current = null;
               setCaret(selectionStart);
             }}
-            onSelect={(e) => setCaret(e.target.selectionStart)}
+            onSelect={(e) => {
+              const { selectionStart, selectionEnd } = e.target;
+              setCaret(selectionStart);
+              changeDraft(sessionId, d => {
+                const group = d.edits?.group;
+                // Selection events after typing report the group's new caret.
+                if (!group || (group.caret === selectionStart && selectionStart === selectionEnd)) return d;
+                return { ...d, edits: { ...d.edits, group: null } };
+              });
+            }}
             onKeyDown={onKey}
             onPaste={onPaste}
             className="selectable"
