@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Undo restores removed dropped-file chips and the selection before a file drop or dictation. Switching tabs no longer reselects text from a previous undo.
 - Moving the cursor starts a new undo step for subsequent typing. Removed file previews are released once they can no longer be restored.
+- Undo and redo treat each IME composition as a single edit, without restoring provisional text.
 
 ### Added
 

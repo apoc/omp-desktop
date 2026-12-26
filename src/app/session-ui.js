@@ -137,14 +137,16 @@
     // Replacing a selection, pasting and app-driven edits start new steps.
     const continuous = input && ["insertText", "deleteContentBackward", "deleteContentForward"].includes(input.type)
       && selection && selection[0] === selection[1];
-    const join = continuous && group?.type === input.type && group.caret === selection[0]
-      && input.time - group.time < 1000;
+    const composition = input?.composition;
+    const join = composition ? group?.composition === composition
+      : continuous && !group?.composition && group?.type === input.type && group.caret === selection[0]
+        && input.time - group.time < 1000;
     const edited = {
       ...next,
       edits: {
         undo: join ? undo : [...undo.slice(-99), snapshot(draft, selection)],
         redo: [],
-        group: continuous ? input : null,
+        group: composition || continuous ? input : null,
       },
     };
     // Undo/redo themselves transfer snapshots, so only a new edit can

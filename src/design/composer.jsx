@@ -146,6 +146,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // Native history belongs to the shared textarea, not the active draft,
   // and misses programmatic edits (e.g. collapsed pastes).
   const beforeEdit = React.useRef(null);
+  const composition = React.useRef(null);
   const moveHistory = (redo) => {
     const selection = selectionOf(taRef.current);
     changeDraft(sessionId, d => window.OMP_SESSION_UI.stepEdit(d, redo, selection));
@@ -153,6 +154,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   React.useLayoutEffect(() => {
     const ta = taRef.current;
     beforeEdit.current = null;
+    composition.current = null;
     const beforeInput = e => {
       if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
         e.preventDefault();
@@ -800,15 +802,21 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
                   : (microcopy?.paletteTip ? OMP_TR(microcopy.paletteTip) : `${OMP_TR("what should we ship?")}  ·  ${OMP_TR("/ for commands")}${bridgeHint ? `  ·  ${bridgeHint} ${OMP_TR("for the bridge")}` : ""}`)
             }
             value={text}
+            onCompositionStart={() => { composition.current = {}; }}
+            onCompositionEnd={() => { composition.current = null; }}
             onChange={(e) => {
               const { value, selectionStart } = e.target;
-              setText(value, beforeEdit.current, { type: e.nativeEvent?.inputType, time: e.timeStamp, caret: selectionStart });
+              setText(value, beforeEdit.current, {
+                type: e.nativeEvent?.inputType, time: e.timeStamp, caret: selectionStart, composition: composition.current,
+              });
               beforeEdit.current = null;
               setCaret(selectionStart);
             }}
             onSelect={(e) => {
               const { selectionStart, selectionEnd } = e.target;
               setCaret(selectionStart);
+              // The IME can select its provisional text while composing.
+              if (composition.current) return;
               changeDraft(sessionId, d => {
                 const group = d.edits?.group;
                 // Selection events after typing report the group's new caret.

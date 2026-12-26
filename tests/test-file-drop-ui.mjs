@@ -239,14 +239,15 @@ function composerHarness({ dropAction, imageLimit } = {}) {
       return render(sessionId).text;
     },
     drop: payload => onDrop(payload),
-    type: (sessionId, value, timeStamp) => {
+    type: (sessionId, value, timeStamp, inputType = "insertText", start = value.length) => {
       const field = find(render(sessionId).tree, n => n.type === "textarea").props;
-      if (timeStamp !== undefined) textarea.beforeinput({ inputType: "insertText" });
+      if (timeStamp !== undefined) textarea.beforeinput({ inputType });
       textarea.value = value;
-      textarea.setSelectionRange(value.length, value.length);
-      field.onChange({ target: textarea, timeStamp, nativeEvent: { inputType: "insertText" } });
+      textarea.setSelectionRange(start, value.length);
+      field.onChange({ target: textarea, timeStamp, nativeEvent: { inputType } });
       field.onSelect({ target: textarea });
     },
+    composition: (id, phase) => find(render(id).tree, n => n.type === "textarea").props[`onComposition${phase}`](),
     select: (id, offset) => {
       const field = find(render(id).tree, n => n.type === "textarea").props;
       textarea.setSelectionRange(offset, offset);
@@ -299,6 +300,26 @@ await check("composer: moving the caret away and back starts a new typing group"
   h.type("a", "abc", 100);
   assert.equal(h.key("a", "z", ctrl), "ab");
   assert.equal(h.key("a", "z", ctrl), "", "uninterrupted typing still groups");
+});
+
+await check("composer: consecutive IME compositions undo and redo without provisional text", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.composition("a", "Start");
+  h.type("a", "ni", 0, "insertCompositionText", 0);
+  h.type("a", "你", 1500, "insertCompositionText");
+  h.composition("a", "End");
+  h.composition("a", "Start");
+  h.type("a", "你hao", 1550, "insertCompositionText", 1);
+  h.type("a", "你好", 1600, "insertFromComposition");
+  h.composition("a", "End");
+  h.type("a", "你好!", 1650);
+  assert.equal(h.key("a", "z", ctrl), "你好");
+  assert.equal(h.key("a", "z", ctrl), "你");
+  assert.equal(h.key("a", "z", ctrl), "");
+  assert.equal(h.key("a", "y", ctrl), "你");
+  assert.equal(h.key("a", "y", ctrl), "你好");
+  assert.equal(h.key("a", "y", ctrl), "你好!");
 });
 
 await check("composer: dropped previews expire when their last history entry is discarded", async () => {
