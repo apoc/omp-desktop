@@ -5,7 +5,7 @@
 const { Icon } = window;
 const { parseMentionQuery, applyMention } = window.OMP_MENTIONS;
 const { prepareImage, normalizeImage, imageFilesFromTransfer, imageFilesFromClipboardAsync, toDataUrl, splitByRoom, appendCapped, addToNote } = window.OMP_IMAGES;
-const { planDrop, dropInto, withPreview, withoutDropped, routeDrop, mentionsIn: droppedIn } = window.OMP_FILE_DROP;
+const { planDrop, dropInto, withPreview, removeMention, routeDrop, mentionsIn: droppedIn } = window.OMP_FILE_DROP;
 const { isDesktop, slashMenu, midPromptSlashToken, skillMenu, matchesQuery, insertText: slashInsertText } = window.OMP_SLASH;
 const {
   entryOf: draftEntryOf, updateEntry: updateDraftEntry, pruneEntries: pruneDrafts, DRAFT_IDLE, recallInDraft,
@@ -88,10 +88,11 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // meanwhile must not get its entry back.
   const sessionIdsRef = React.useRef(sessionIds);
   sessionIdsRef.current = sessionIds;
-  const updateOpenDraft = (id, fn) =>
-    updateDraft(id, d => sessionIdsRef.current?.includes(id) ? fn(d) : d, null);
   const sessionIdRef = React.useRef(sessionId);
   sessionIdRef.current = sessionId;
+  const selectionIn = id => id === sessionIdRef.current ? selectionOf(taRef.current) : null;
+  const updateOpenDraft = (id, fn) =>
+    updateDraft(id, d => sessionIdsRef.current?.includes(id) ? fn(d) : d, selectionIn(id));
   React.useEffect(() => { setDrafts(m => pruneDrafts(m, sessionIds)); }, [sessionIds]);
   const consumedDictations = React.useRef(new Set());
   // A capture stopped with "send on stop" (Settings › Composer): its tab's
@@ -102,7 +103,11 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
     const items = (dictationCompleted ?? []).filter(item => !consumedDictations.current.has(item.captureId));
     if (!items.length) return;
     for (const item of items) consumedDictations.current.add(item.captureId);
-    setDrafts(m => items.reduce((draftMap, item) => window.OMP_SESSION_UI.appendDictation(draftMap, sessionIdsRef.current ?? [], item), m));
+    const activeId = sessionIdRef.current;
+    const selection = selectionIn(activeId);
+    setDrafts(m => items.reduce((draftMap, item) => window.OMP_SESSION_UI.appendDictation(
+      draftMap, sessionIdsRef.current ?? [], item, item.sessionId === activeId ? selection : null,
+    ), m));
     const toSend = items.findLast(item => item.send && item.sessionId === sessionIdRef.current);
     if (toSend) sendDictated.current = { sessionId: toSend.sessionId, text: toSend.text };
     onAckDictation(items.map(item => item.captureId));
@@ -162,7 +167,13 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   React.useLayoutEffect(() => {
     const ta = taRef.current;
     const selection = draft.edits?.selection;
-    if (selection) ta.setSelectionRange(...selection);
+    if (selection) {
+      ta.setSelectionRange(...selection);
+      // A history step requests one restore, not a selection to replay on tab return.
+      changeDraft(sessionId, d => d.edits?.selection === selection
+        ? { ...d, edits: { ...d.edits, selection: null } }
+        : d);
+    }
     setCaret(ta.selectionStart);
   }, [sessionId, draft.edits?.selection]);
 
@@ -750,7 +761,9 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
         titleOf={_CMP_filePath}
         removeLabel={OMP_TR("remove comment")} />
 
-      <DropChips rows={droppedRows} onRemove={token => updateDraft(sessionId, d => withoutDropped(d, token))} />
+      <DropChips rows={droppedRows} onRemove={token =>
+        updateDraft(sessionId, d => ({ ...d, text: removeMention(d.text, token), historyNav: null }))
+      } />
 
       {(attachments.length > 0 || note) && (
         <div className="attach-strip">

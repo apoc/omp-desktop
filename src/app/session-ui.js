@@ -286,11 +286,11 @@
 
   // A finished dictation belongs to its original open tab, not whichever
   // composer is visible when React processes the bridge snapshot.
-  function appendDictation(drafts, liveIds, item) {
+  function appendDictation(drafts, liveIds, item, selection) {
     if (!item || !liveIds.includes(item.sessionId) || typeof item.text !== "string" || !item.text) return drafts;
     return updateEntry(drafts, item.sessionId, DRAFT_IDLE, draft => {
       const separator = draft.text && !/\s$/.test(draft.text) && !/^\s/.test(item.text) ? " " : "";
-      return recordEdit(draft, { ...draft, text: draft.text + separator + item.text, historyNav: null });
+      return recordEdit(draft, { ...draft, text: draft.text + separator + item.text, historyNav: null }, selection);
     });
   }
 

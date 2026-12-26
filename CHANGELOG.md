@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Undo restores removed dropped-file chips and the selection before a file drop or dictation. Switching tabs no longer reselects text from a previous undo.
+
 ### Added
 
 - Each message draft has its own undo (Ctrl+Z or Cmd+Z) and redo (Ctrl+Shift+Z, Cmd+Shift+Z or Ctrl+Y) history, including collapsed pastes. Sending a message clears that draft’s history.

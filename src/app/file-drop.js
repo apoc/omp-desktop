@@ -141,12 +141,6 @@
     return { ...draft, dropped: { ...draft.dropped, [token]: { ...entry, kind, thumb } } };
   }
 
-  /** `draft` without `token`: its mention and its chip entry. */
-  function withoutDropped(draft, token) {
-    const { [token]: _gone, ...dropped } = draft.dropped;
-    return { ...draft, text: removeMention(draft.text, token), dropped, historyNav: null };
-  }
-
   /** Attach mode: a drop's `items` once their previews (`previews[i]` for
    *  `items[i]`) are back, in drop order. `images` (`{ name, image }`, the
    *  image an ImageContent of Rust's preview data) are for the caller to
@@ -187,6 +181,6 @@
 
   window.OMP_FILE_DROP = {
     mentionToken, baseName, appendMentions, mentionsIn, removeMention, planDrop,
-    dropInto, withPreview, withoutDropped, routeDrop, limitConcurrency,
+    dropInto, withPreview, routeDrop, limitConcurrency,
   };
 })();

@@ -191,14 +191,6 @@ check("withPreview fills the entry once; a removed entry stays removed", () => {
   assert.equal(F.withPreview(dropped, "@/a/x.png", { kind: "tooLarge", thumb: null }).dropped["@/a/x.png"].kind, "tooLarge");
 });
 
-check("withoutDropped takes the mention and the entry out, leaving the rest of the draft", () => {
-  const draft = F.dropInto({ ...idle, text: "see" }, F.planDrop(["/a", "/b"], 0));
-  const next = F.withoutDropped(draft, "@/a");
-  assert.equal(next.text, "see @/b ");
-  assert.deepEqual(Object.keys(next.dropped), ["@/b"]);
-  assert.deepEqual(F.mentionsIn(next.text, next.dropped).map(r => r.token), ["@/b"]);
-});
-
 check("routeDrop: images go out to attach in drop order, every other kind is mentioned with its preview", () => {
   const items = F.planDrop(["/a/x.png", "/n.txt", "/b/y.jpg", "/big.png", "/dir", "/gone"], 0).items;
   const img = data => ({ type: "image", mimeType: "image/png", data });

@@ -169,6 +169,12 @@ function composerHarness({ dropAction, imageLimit } = {}) {
   const slots = [];
   let cursor = 0;
   let effects = [];
+  let layouts = [];
+  const textarea = {
+    value: "", selectionStart: 0, selectionEnd: 0,
+    addEventListener() {}, removeEventListener() {},
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+  };
   const React = {
     Fragment: "fragment",
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
@@ -179,7 +185,15 @@ function composerHarness({ dropAction, imageLimit } = {}) {
     },
     useRef: init => { const i = cursor++; if (!(i in slots)) slots[i] = { current: init }; return slots[i]; },
     useEffect: (fn, deps) => { effects.push({ fn, deps }); },
-    useLayoutEffect: () => {},
+    useLayoutEffect: (fn, deps) => {
+      const i = cursor++;
+      const prev = slots[i];
+      if (prev && deps.every((dep, j) => Object.is(dep, prev.deps[j]))) return;
+      layouts.push(() => {
+        prev?.cleanup?.();
+        slots[i] = { deps, cleanup: fn() };
+      });
+    },
     useMemo: fn => { cursor++; return fn(); },
     useCallback: fn => { cursor++; return fn; },
   };
@@ -192,14 +206,29 @@ function composerHarness({ dropAction, imageLimit } = {}) {
     return pred(node) ? node : find(node.children, pred);
   };
   let sessionIds = ["a", "b"];
-  const render = sessionId => {
+  const render = (sessionId, props) => {
     cursor = 0;
     effects = [];
-    const tree = window.Composer({ sessionId, sessionIds, queue: { steering: [], followUp: [] }, queueSending: [], dictation: {}, dropAction, imageLimit, onSend: (text, images) => sent.push({ text, images }) });
-    return { tree, text: find(tree, n => n.type === "textarea").props.value, chips: find(tree, n => n.type === "DropChips").props.rows };
+    layouts = [];
+    const tree = window.Composer({ sessionId, sessionIds, queue: { steering: [], followUp: [] }, queueSending: [], dictation: {}, dropAction, imageLimit, onSend: (text, images) => sent.push({ text, images }), ...props });
+    const field = find(tree, n => n.type === "textarea").props;
+    field.ref.current = textarea;
+    if (textarea.value !== field.value) {
+      textarea.value = field.value;
+      textarea.setSelectionRange(field.value.length, field.value.length);
+    }
+    for (const layout of layouts) layout();
+    return { tree, text: field.value, chips: find(tree, n => n.type === "DropChips").props.rows };
   };
   return {
     render, previews, sent, frames,
+    textarea,
+    removeChip: (id, token) => find(render(id).tree, n => n.type === "DropChips").props.onRemove(token),
+    dictate: (id, target, text) => {
+      const items = [{ sessionId: target, captureId: target, text }];
+      render(id, { dictationCompleted: items, onAckDictation() {} });
+      effects.find(({ deps }) => deps?.includes(items)).fn();
+    },
     key: (sessionId, key, modifiers) => {
       let prevented = false;
       find(render(sessionId).tree, n => n.type === "textarea").props.onKeyDown({
@@ -245,6 +274,50 @@ await check("composer: undo and redo are per tab and stop at a send or divergent
   assert.equal(h.key("a", "Z", { ...ctrl, shiftKey: true }), "new");
   h.send("a");
   assert.equal(h.key("a", "z", ctrl), "");
+});
+
+await check("composer: undo restores a removed chip with the preview that arrived while hidden", async () => {
+  const h = composerHarness();
+  const ctrlKey = true;
+  h.render("a");
+  h.drop({ paths: ["/x.png"], skipped: 0 });
+  h.removeChip("a", "@/x.png");
+  assert.equal(h.render("a").text, "");
+  assert.equal(h.render("a").chips.length, 0);
+  h.previews[0].resolve({ kind: "image", thumb: "data:t" });
+  await flush();
+  assert.equal(h.key("a", "z", { ctrlKey }), "@/x.png ");
+  assert.equal(h.render("a").chips[0].thumb, "data:t");
+  assert.equal(h.key("a", "y", { ctrlKey }), "");
+  assert.equal(h.render("a").chips.length, 0);
+});
+
+await check("composer: undo of a drop or dictation restores the active selection only once", () => {
+  const h = composerHarness();
+  const ctrlKey = true;
+  const selection = () => [h.textarea.selectionStart, h.textarea.selectionEnd];
+  h.type("a", "abcdef");
+  h.type("b", "other");
+  h.render("a");
+  h.textarea.setSelectionRange(1, 3);
+  h.drop({ paths: ["/x.txt"], skipped: 0 });
+  assert.equal(h.key("a", "z", { ctrlKey }), "abcdef");
+  assert.deepEqual(selection(), [1, 3]);
+  h.textarea.setSelectionRange(6, 6);
+  h.render("b");
+  h.render("a");
+  assert.deepEqual(selection(), [6, 6], "returning to the tab must not reselect text");
+
+  h.textarea.setSelectionRange(2, 4);
+  h.dictate("a", "a", "spoken");
+  assert.equal(h.render("a").text, "abcdef spoken");
+  assert.equal(h.key("a", "z", { ctrlKey }), "abcdef");
+  assert.deepEqual(selection(), [2, 4]);
+
+  h.dictate("a", "b", "spoken");
+  assert.equal(h.render("b").text, "other spoken");
+  assert.equal(h.key("b", "z", { ctrlKey }), "other");
+  assert.deepEqual(selection(), [5, 5], "a background edit must not use the active tab's selection");
 });
 
 await check("composer: a drop's preview lands in the tab it was dropped in after a tab switch", async () => {
