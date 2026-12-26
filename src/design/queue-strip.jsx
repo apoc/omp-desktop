@@ -70,7 +70,8 @@ function QueueStrip({ queue, sending, canSendNow, onSendNow, onRemove, onPromote
               )}
               {r.editable && (
                 <button className={_QS_BTN} disabled={busy} onClick={() => run(r, onEdit)}
-                  title={OMP_TR("edit: take the text back into the prompt box")} aria-label={OMP_TR("edit")}>
+                  title={OMP_TR("Remove this message from the queue and move its text to the draft. Undo only changes the draft.")}
+                  aria-label={OMP_TR("Move queued message to draft")}>
                   <_QS_Icon name="edit" size={11} />
                 </button>
               )}

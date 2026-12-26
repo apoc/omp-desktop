@@ -803,7 +803,10 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
             }
             value={text}
             onCompositionStart={() => { composition.current = {}; }}
-            onCompositionEnd={() => { composition.current = null; }}
+            onCompositionEnd={() => {
+              composition.current = null;
+              changeDraft(sessionId, window.OMP_SESSION_UI.finishComposition);
+            }}
             onChange={(e) => {
               const { value, selectionStart } = e.target;
               setText(value, beforeEdit.current, {
@@ -820,7 +823,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
               changeDraft(sessionId, d => {
                 const group = d.edits?.group;
                 // Selection events after typing report the group's new caret.
-                if (!group || (group.caret === selectionStart && selectionStart === selectionEnd)) return d;
+                if (!group || group.composition || (group.caret === selectionStart && selectionStart === selectionEnd)) return d;
                 return { ...d, edits: { ...d.edits, group: null } };
               });
             }}

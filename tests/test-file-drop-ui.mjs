@@ -253,10 +253,10 @@ function composerHarness({ dropAction, imageLimit } = {}) {
       textarea.setSelectionRange(offset, offset);
       field.onSelect({ target: textarea });
     },
-    paste: (sessionId, names) => {
+    paste: (sessionId, names, text = "") => {
       const files = names.map(name => ({ name, type: "image/png" }));
       find(render(sessionId).tree, n => n.type === "textarea").props.onPaste({
-        clipboardData: { items: files.map(f => ({ kind: "file", type: f.type, getAsFile: () => f })), files, types: ["Files"], getData: () => "" },
+        clipboardData: { items: files.map(f => ({ kind: "file", type: f.type, getAsFile: () => f })), files, types: ["Files"], getData: () => text },
         preventDefault() {},
       });
     },
@@ -320,6 +320,45 @@ await check("composer: consecutive IME compositions undo and redo without provis
   assert.equal(h.key("a", "y", ctrl), "你");
   assert.equal(h.key("a", "y", ctrl), "你好");
   assert.equal(h.key("a", "y", ctrl), "你好!");
+});
+
+await check("composer: canceling an IME composition preserves undo and redo", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "ab");
+  h.type("a", "abc");
+  assert.equal(h.key("a", "z", ctrl), "ab");
+  h.composition("a", "Start");
+  h.type("a", "abx", 0, "insertCompositionText");
+  h.type("a", "ab", 50, "insertCompositionText");
+  h.composition("a", "End");
+  assert.equal(h.key("a", "y", ctrl), "abc");
+  assert.equal(h.key("a", "z", ctrl), "ab");
+  assert.equal(h.key("a", "z", ctrl), "", "no empty undo step");
+});
+
+await check("composer: a paste that binds a literal placeholder is undoable and clears redo", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  const token = "[paste #1 +6 lines]";
+  const raw = "one\ntwo\nthree\nfour\nfive\nsix";
+  h.type("a", token);
+  h.type("a", token + "!");
+  h.key("a", "z", ctrl);
+  h.textarea.setSelectionRange(0, token.length);
+  h.paste("a", [], raw);
+  assert.equal(h.key("a", "y", ctrl), token, "the old redo is gone");
+  assert.equal(h.key("a", "z", ctrl), token);
+  h.send("a");
+  assert.equal(h.sent[0].text, token, "undo restores the literal text");
+
+  h.type("a", token);
+  h.textarea.setSelectionRange(0, token.length);
+  h.paste("a", [], raw);
+  h.key("a", "z", ctrl);
+  h.key("a", "y", ctrl);
+  h.send("a");
+  assert.equal(h.sent[1].text, raw, "redo restores the paste payload");
 });
 
 await check("composer: dropped previews expire when their last history entry is discarded", async () => {

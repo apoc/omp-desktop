@@ -130,34 +130,52 @@
     return { text, pastes, pasteCounter, selection: selection ?? [text.length, text.length] };
   }
 
+  function finishComposition(draft) {
+    const before = draft.edits?.group?.before;
+    if (!before) return draft;
+    const next = { ...draft, edits: { ...draft.edits, group: null } };
+    return recordEdit({ ...next, ...before }, next, before.selection);
+  }
+
   function recordEdit(draft, next, selection, input) {
-    if (draft.text === next.text) return next;
+    if (draft.text === next.text && draft.pastes === next.pastes && draft.pasteCounter === next.pasteCounter) return next;
+
+    const composition = input?.composition;
+    if (composition && draft.edits?.group?.composition === composition) return next;
+
+    const pending = draft.edits?.group?.composition;
+    if (pending) draft = finishComposition(draft);
+    if (composition) {
+      // Keep undo and redo untouched until the IME commits an actual change.
+      return { ...next, dropped: draft.dropped, edits: {
+        ...draft.edits, group: { composition, before: snapshot(draft, selection) },
+      } };
+    }
     const { undo = [], redo, group } = draft.edits ?? {};
     // Consecutive typing or deletion at the same caret is one operation.
     // Replacing a selection, pasting and app-driven edits start new steps.
     const continuous = input && ["insertText", "deleteContentBackward", "deleteContentForward"].includes(input.type)
       && selection && selection[0] === selection[1];
-    const composition = input?.composition;
-    const join = composition ? group?.composition === composition
-      : continuous && !group?.composition && group?.type === input.type && group.caret === selection[0]
-        && input.time - group.time < 1000;
+    const join = continuous && group?.type === input.type && group.caret === selection[0]
+      && input.time - group.time < 1000;
     const edited = {
       ...next,
       edits: {
         undo: join ? undo : [...undo.slice(-99), snapshot(draft, selection)],
         redo: [],
-        group: composition || continuous ? input : null,
+        group: continuous ? input : null,
       },
     };
     // Undo/redo themselves transfer snapshots, so only a new edit can
     // discard the last text that referred to a dropped file.
-    if (redo?.length || (join ? draft.text.includes("@") : undo.length === 100)) {
+    if (pending || redo?.length || (join ? draft.text.includes("@") : undo.length === 100)) {
       return window.OMP_FILE_DROP.pruneDropped(edited);
     }
     return edited;
   }
 
   function stepEdit(draft, redo, selection) {
+    draft = finishComposition(draft);
     const [from, to] = redo ? ["redo", "undo"] : ["undo", "redo"];
     const edits = draft.edits;
     const restore = edits?.[from].at(-1);
@@ -304,7 +322,7 @@
   window.OMP_SESSION_UI = {
     entryOf, updateEntry, pruneEntries, seedEntries,
     PLAN_IDLE, togglePlan, enterPlan, approvePlan, annotatePlan, markPlanSent,
-    DRAFT_IDLE, recallInDraft, recordEdit, stepEdit,
+    DRAFT_IDLE, recallInDraft, recordEdit, stepEdit, finishComposition,
     appendDictation,
     PASTE_LINES_MIN, PASTE_LINES_MAX,
     normalizePaste, shouldCollapsePaste, collapsePaste, pastesIn, expandPastes, inlinePaste,
