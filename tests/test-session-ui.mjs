@@ -13,9 +13,8 @@ import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const win  = {};
-// session-ui.js is dependency-free; prompt-history.js supplies the real
-// `step` its recall helper is handed in composer.jsx.
-for (const file of ["src/app/session-ui.js", "src/app/prompt-history.js"]) {
+// Use the real dropped-file and prompt-history helpers.
+for (const file of ["src/app/session-ui.js", "src/app/file-drop.js", "src/app/prompt-history.js"]) {
   // eslint-disable-next-line no-new-func
   new Function("window", readFileSync(join(root, file), "utf8"))(win);
 }
@@ -26,6 +25,25 @@ new Function("window", readFileSync(join(root, "src/app/constants.js"), "utf8"))
 const S = win.OMP_SESSION_UI;
 const { step } = win.OMP_PROMPT_HISTORY;
 const { PLAN_IDLE, DRAFT_IDLE } = S;
+
+{
+  const type = (draft, text, time) => S.recordEdit(draft, { ...draft, text },
+    [draft.text.length, draft.text.length], { type: "insertText", caret: text.length, time });
+  const typed = type(type(DRAFT_IDLE, "a", 0), "ab", 50);
+  assert.equal(S.stepEdit(typed, false).text, "", "continuous typing undoes as one edit");
+  const later = type(typed, "abc", 2000);
+  assert.equal(S.stepEdit(later, false).text, "ab", "a pause starts another edit");
+  const raw = "one\ntwo\nthree\nfour\nfive\nsix";
+  const { patch, caret } = S.collapsePaste(later, raw, 1, 2);
+  const pasted = S.recordEdit(later, { ...later, ...patch }, [1, 2]);
+  const undone = S.stepEdit({ ...pasted, pendingImages: 1 }, false, [caret, caret]);
+  assert.equal(undone.text, "abc");
+  assert.deepEqual(undone.edits.selection, [1, 2]);
+  assert.equal(undone.pendingImages, 1);
+  const redone = S.stepEdit(undone, true);
+  assert.equal(S.expandPastes(redone.text, redone.pastes), `a${raw}c`);
+  assert.deepEqual(redone.edits.selection, [caret, caret]);
+}
 
 let passed = 0;
 function check(label, fn) {

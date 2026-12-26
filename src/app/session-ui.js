@@ -124,10 +124,76 @@
     dropped: Object.freeze({}),
   });
 
+  // Only text and its paste payloads travel through history. Never roll
+  // back asynchronous attachment work or retain images in an undo stack.
+  function snapshot({ text, pastes, pasteCounter }, selection) {
+    return { text, pastes, pasteCounter, selection: selection ?? [text.length, text.length] };
+  }
+
+  function finishComposition(draft) {
+    const before = draft.edits?.group?.before;
+    if (!before) return draft;
+    const next = { ...draft, edits: { ...draft.edits, group: null } };
+    return recordEdit({ ...next, ...before }, next, before.selection);
+  }
+
+  function recordEdit(draft, next, selection, input) {
+    if (draft.text === next.text && draft.pastes === next.pastes && draft.pasteCounter === next.pasteCounter) return next;
+
+    const composition = input?.composition;
+    if (composition && draft.edits?.group?.composition === composition) return next;
+
+    const pending = draft.edits?.group?.composition;
+    if (pending) draft = finishComposition(draft);
+    if (composition) {
+      // Keep undo and redo untouched until the IME commits an actual change.
+      return { ...next, dropped: draft.dropped, edits: {
+        ...draft.edits, group: { composition, before: snapshot(draft, selection) },
+      } };
+    }
+    const { undo = [], redo, group } = draft.edits ?? {};
+    // Consecutive typing or deletion at the same caret is one operation.
+    // Replacing a selection, pasting and app-driven edits start new steps.
+    const continuous = input && ["insertText", "deleteContentBackward", "deleteContentForward"].includes(input.type)
+      && selection && selection[0] === selection[1];
+    const join = continuous && group?.type === input.type && group.caret === selection[0]
+      && input.time - group.time < 1000;
+    const edited = {
+      ...next,
+      edits: {
+        undo: join ? undo : [...undo.slice(-99), snapshot(draft, selection)],
+        redo: [],
+        group: continuous ? input : null,
+      },
+    };
+    // Undo/redo themselves transfer snapshots, so only a new edit can
+    // discard the last text that referred to a dropped file.
+    if (pending || redo?.length || (join ? draft.text.includes("@") : undo.length === 100)) {
+      return window.OMP_FILE_DROP.pruneDropped(edited);
+    }
+    return edited;
+  }
+
+  function stepEdit(draft, redo, selection) {
+    draft = finishComposition(draft);
+    const [from, to] = redo ? ["redo", "undo"] : ["undo", "redo"];
+    const edits = draft.edits;
+    const restore = edits?.[from].at(-1);
+    if (!restore) return draft;
+    const { text, pastes, pasteCounter } = restore;
+    return {
+      ...draft, text, pastes, pasteCounter, historyNav: null,
+      edits: {
+        [from]: edits[from].slice(0, -1),
+        [to]: [...edits[to], snapshot(draft, selection)],
+        selection: restore.selection,
+      },
+    };
+  }
+
   /** One Arrow Up (`dir` -1) / Down (+1) prompt-history recall in `draft`,
-   *  through `step` (app/prompt-history.js, injected so this file stays
-   *  dependency-free). A recall starts only from an empty composer, as in
-   *  omp's own editor (#55): Up on a typed draft moves the caret, it never
+   *  through `step` (app/prompt-history.js). A recall starts only from an
+   *  empty composer, as in omp's own editor (#55): Up on a typed draft moves the caret, it never
    *  replaces the draft. The recall position only means something while the
    *  text is still the entry it recalled; an edit, or the history list
    *  shrinking under it, makes the text a draft again. Returns the next
@@ -245,18 +311,18 @@
 
   // A finished dictation belongs to its original open tab, not whichever
   // composer is visible when React processes the bridge snapshot.
-  function appendDictation(drafts, liveIds, item) {
+  function appendDictation(drafts, liveIds, item, selection) {
     if (!item || !liveIds.includes(item.sessionId) || typeof item.text !== "string" || !item.text) return drafts;
     return updateEntry(drafts, item.sessionId, DRAFT_IDLE, draft => {
       const separator = draft.text && !/\s$/.test(draft.text) && !/^\s/.test(item.text) ? " " : "";
-      return { ...draft, text: draft.text + separator + item.text, historyNav: null };
+      return recordEdit(draft, { ...draft, text: draft.text + separator + item.text, historyNav: null }, selection);
     });
   }
 
   window.OMP_SESSION_UI = {
     entryOf, updateEntry, pruneEntries, seedEntries,
     PLAN_IDLE, togglePlan, enterPlan, approvePlan, annotatePlan, markPlanSent,
-    DRAFT_IDLE, recallInDraft,
+    DRAFT_IDLE, recallInDraft, recordEdit, stepEdit, finishComposition,
     appendDictation,
     PASTE_LINES_MIN, PASTE_LINES_MAX,
     normalizePaste, shouldCollapsePaste, collapsePaste, pastesIn, expandPastes, inlinePaste,
