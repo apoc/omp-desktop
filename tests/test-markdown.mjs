@@ -9,6 +9,7 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import vm from "node:vm";
@@ -46,6 +47,7 @@ const { marked } = ctx;
 // and one top-level token at a time (segmentPlan, ui/plan-annotations.jsx).
 const renderers = {
   parse: (md) => marked.parse(md),
+  chat: (md) => marked.parse(md, { svgPreview: true }),
   plan: (md) => marked.lexer(md)
     .filter((t) => t.type !== "space" && t.type !== "def")
     .map((t) => marked.parser([t]))
@@ -57,14 +59,15 @@ const renderers = {
 // `aria-label` are the code-block copy button (issue #33).
 const TAGS = new Set(["p", "br", "strong", "em", "code", "pre", "span", "a", "ul", "ol", "li",
   "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "table", "thead", "tbody", "tr",
-  "th", "td", "del", "input", "img", "button"]);
+  "th", "td", "del", "input", "img", "button", "details", "summary"]);
 const ATTRS = new Set(["class", "href", "title", "align", "start", "type", "checked", "disabled", "src", "alt",
   "aria-label"]);
 function liveMarkup(html) {
   const bad = [];
   for (const [tag, name, attrs] of html.matchAll(/<\/?([a-zA-Z][\w-]*)([^>]*)>/g)) {
     if (!TAGS.has(name.toLowerCase())) { bad.push(tag); continue; }
-    for (const [, attr] of attrs.matchAll(/\s([^\s="'>/]+)/g)) {
+    // Consume quoted values too: spaces in "Copy code" don't start attributes.
+    for (const [, attr] of attrs.matchAll(/\s([^\s="'>/]+)(?:="[^"]*")?/g)) {
       if (!ATTRS.has(attr.toLowerCase())) bad.push(tag);
     }
     const href = /\s(?:href|src)="([^"]*)"/.exec(attrs)?.[1];
@@ -186,6 +189,60 @@ check("fenced code is highlighted and escaped", () => {
 const textOf = (html) => html.replace(/<[^>]*>/g, "")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
   .replace(/&amp;/g, "&");
+const diagram = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 275" width="100%">\n' +
+  '<text>master · integración &amp; ramas</text>\n</svg>';
+for (const md of [diagram, ctx.OMP_MARKDOWN.fenceCode(diagram, "svg")]) {
+  check("chat shows a diagram between paragraphs and preserves copyable source", () => {
+    const html = renderers.chat(`before\n${md}\nafter`);
+    assert.match(html, /^<p>before<\/p>/);
+    assert.match(html, /<p>after<\/p>\s*$/);
+    assert.equal(decodeURIComponent(/src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)[1]), diagram);
+    assert.equal(textOf(/<code[^>]*>([\s\S]*?)<\/code>/.exec(html)[1]), diagram);
+    assert.ok(!renderers.parse(md).includes("<img"));
+  });
+}
+check("standalone SVG includes the outer close, not ends of nested tags or XML text", () => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" data-label=">">
+<!-- literal
+</svg>
+-->
+<svg width="2"><rect width="1" height="1"/></svg>
+<svg/>
+<text><![CDATA[
+</svg>
+]]></text>
+</svg >`;
+  const html = renderers.chat(`${svg}\n\n**after**`);
+  const src = /src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)?.[1];
+  assert.ok(src, html);
+  assert.equal(decodeURIComponent(src), svg);
+  assert.equal(textOf(/<code[^>]*>([\s\S]*?)<\/code>/.exec(html)[1]), svg);
+  assert.match(html, /<p><strong>after<\/strong><\/p>\s*$/);
+  const unfinished = svg.replace("</svg >", "<svg/>");
+  assert.doesNotMatch(renderers.chat(unfinished), /<img\b/);
+});
+
+check("a self-closing SVG is a complete standalone block", () => {
+  const svg = '<svg width="1" height="1"/>';
+  const html = renderers.chat(`${svg}\n\nnext`);
+  const src = /src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)?.[1];
+  assert.ok(src, html);
+  assert.equal(decodeURIComponent(src), '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+  assert.match(html, /<p>next<\/p>\s*$/);
+});
+
+check("SVG content stays inside the image URL and escaped code", () => {
+  const svg = `<svg onload="alert(1)"><script>alert(2)</script><text>'"&amp;</text></svg>`;
+  const html = renderers.chat(svg);
+  assert.deepEqual(liveMarkup(html), []);
+  assert.match(decodeURIComponent(html), /<svg xmlns="http:\/\/www.w3.org\/2000\/svg" onload=/);
+});
+check("unfinished SVG, inline code and other fences remain source", () => {
+  for (const md of [diagram.slice(0, -6), "`<svg></svg>`", ctx.OMP_MARKDOWN.fenceCode(diagram, "xml")]) {
+    assert.ok(!renderers.chat(md).includes("<img"));
+  }
+});
+
 const FENCE = 'const a = "<b>" && b < c;\n\n\tif (x) {\n    return `${a}&amp;`;\n\t}\n// trailing  spaces  ';
 for (const [mode, render] of Object.entries(renderers)) {
   for (const lang of ["js", "", "not-a-language"]) {
@@ -221,6 +278,70 @@ check("query-string links keep legacy-looking & sequences literal", () => {
 
 check("mailto links survive the scheme check", () => {
   assert.equal(marked.parse("[m](mailto:a@b.c)"), '<p><a href="mailto:a@b.c">m</a></p>\n');
+});
+
+// Render one MarkdownContent instance with the project's JSX transform and
+// drive its DOM handlers; the lightbox itself is outside this component.
+const Babel = createRequire(import.meta.url)(join(root, "src/babel.min.js"));
+const markdownJSX = Babel.transform(load("design/ui/markdown.jsx"), { presets: ["react"] }).code;
+function mountMarkdown(text) {
+  let thumb = null;
+  let followedLink;
+  const ImageLightbox = () => {};
+  const win = { marked, copyCodeBlockClick() {} };
+  const React = {
+    createContext: () => null,
+    useContext: () => (event) => { followedLink = event.target.href; },
+    useCallback: (fn) => fn,
+    useMemo: (fn) => fn(),
+    useState: () => [thumb, (next) => { thumb = next; }],
+    Fragment: Symbol(),
+    createElement: (type, props, ...children) => ({ type, props, children }),
+  };
+  vm.runInNewContext(markdownJSX, { window: win, React, ImageLightbox });
+  const render = () => win.MarkdownContent({ text }).children;
+  return { render, ImageLightbox, followedLink: () => followedLink };
+}
+
+function svgThumbnail(naturalWidth) {
+  const source = { open: false };
+  const button = { hidden: false, nextElementSibling: source };
+  const img = {
+    naturalWidth,
+    src: "data:image/svg+xml,%3Csvg%2F%3E",
+    isConnected: true,
+    closest: (selector) => selector === "button.md-svg" ? button : null,
+  };
+  button.firstElementChild = img;
+  return { img, button, source };
+}
+
+check("a pending SVG does not open the lightbox; after decode it opens and can close", () => {
+  const chat = mountMarkdown(diagram);
+  const { img } = svgThumbnail(0);
+  chat.render()[0].props.onClick({ target: img });
+  assert.equal(chat.render()[1], null);
+  img.naturalWidth = 640;
+  chat.render()[0].props.onClick({ target: img });
+  const viewer = chat.render()[1];
+  assert.equal(viewer.type, chat.ImageLightbox);
+  assert.equal(viewer.props.images[0], img.src);
+  viewer.props.onClose();
+  assert.equal(chat.render()[1], null);
+});
+
+check("an SVG decode error hides the preview and reveals its source", () => {
+  const chat = mountMarkdown(diagram);
+  const { img, button, source } = svgThumbnail(0);
+  chat.render()[0].props.onErrorCapture({ target: img });
+  assert.equal(button.hidden, true);
+  assert.equal(source.open, true);
+});
+
+check("Markdown links still reach the link handler", () => {
+  const chat = mountMarkdown("[docs](https://example.test/)");
+  chat.render()[0].props.onClick({ target: { href: "https://example.test/", closest: () => null } });
+  assert.equal(chat.followedLink(), "https://example.test/");
 });
 
 console.log(`markdown: ${passed} checks passed`);

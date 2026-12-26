@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Chat now shows SVG diagrams directly, whether written as standalone SVG or in an `svg` code block. Click a diagram to enlarge it, or expand **SVG** to read and copy its source.
+
 ## [0.17.0] - 2026-12-18
 
 ### Added

@@ -51,6 +51,12 @@ check("a small image is enlarged, but at most 2x (upscale blur)", () => {
   assert.equal(r.height, 200);
 });
 
+check("a vector diagram fills the available width without the raster cap", () => {
+  const r = L.fitRect(200, 100, 1920, 1080, true);
+  assert.ok(r.width > 1600 && r.width < 1920);
+  assert.equal(r.width, 2 * r.height);
+});
+
 check("a tiny window never yields a negative or empty rect", () => {
   const r = L.fitRect(800, 600, 100, 80);
   assert.ok(r.width >= 1 && r.height >= 1);
