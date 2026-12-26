@@ -79,12 +79,35 @@
         return v.length <= 2 ? v : ref;
       })
     : s;
+
+  const SVG_OPEN = /^<svg(?=[\s/>])/;
+  const XML_TAG = /<(?:!--[\s\S]*?-->|!\[CDATA\[[\s\S]*?\]\]>|\?[\s\S]*?\?>|(\/?)([\w:.-]+)(?:[^<>"']|"[^"]*"|'[^']*')*>)/y;
+
+  // Find the source boundary, not a sanitized SVG. Read whole tags (including
+  // quoted attributes), comments and CDATA before counting nested SVGs.
+  function svgEnd(src) {
+    let depth = 0;
+    for (let at = 0; at !== -1; at = src.indexOf('<', XML_TAG.lastIndex)) {
+      XML_TAG.lastIndex = at;
+      const tag = XML_TAG.exec(src);
+      if (!tag) break;
+      if (tag[2] !== 'svg') continue;
+      if (tag[1]) depth--;
+      else if (!tag[0].endsWith('/>')) depth++;
+      if (depth === 0) return XML_TAG.lastIndex;
+    }
+    return -1;
+  }
+
   // Only the image decoder sees SVG markup. Never inline it in the webview,
   // or make the data URL a navigation target.
   function svgPreview(code) {
     let svg = code.trim();
-    if (!/^<svg(?=[\s>])/.test(svg) || !svg.endsWith('</svg>')) return '';
-    if (!/\sxmlns\s*=/.test(svg.slice(0, svg.indexOf('>')))) {
+    if (!SVG_OPEN.test(svg)) return '';
+    XML_TAG.lastIndex = 0;
+    const opening = XML_TAG.exec(svg)?.[0];
+    if (!opening || (!opening.endsWith('/>') && !/<\/svg\s*>$/.test(svg))) return '';
+    if (!/\sxmlns\s*=/.test(opening)) {
       svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
     }
     const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
@@ -99,9 +122,14 @@
         if (this.lexer.options.svgPreview) return src.indexOf('\n<svg');
       },
       tokenizer(src) {
-        if (!this.lexer.options.svgPreview || !src.startsWith('<svg')) return;
-        const match = /^<svg(?=[\s>])[\s\S]*?<\/svg>[ \t]*(?=\n|$)/.exec(src);
-        if (match) return { type: 'code', raw: match[0], text: match[0], lang: 'svg' };
+        if (!this.lexer.options.svgPreview || !SVG_OPEN.test(src)) return;
+        const end = svgEnd(src);
+        if (end === -1) return;
+        const trailing = /^[ \t]*(?=\n|$)/.exec(src.slice(end));
+        if (trailing) {
+          const raw = src.slice(0, end + trailing[0].length);
+          return { type: 'code', raw, text: raw, lang: 'svg' };
+        }
       },
     }],
     renderer: {

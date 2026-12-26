@@ -9,6 +9,7 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import vm from "node:vm";
@@ -200,6 +201,36 @@ for (const md of [diagram, ctx.OMP_MARKDOWN.fenceCode(diagram, "svg")]) {
     assert.ok(!renderers.parse(md).includes("<img"));
   });
 }
+check("standalone SVG includes the outer close, not ends of nested tags or XML text", () => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" data-label=">">
+<!-- literal
+</svg>
+-->
+<svg width="2"><rect width="1" height="1"/></svg>
+<svg/>
+<text><![CDATA[
+</svg>
+]]></text>
+</svg >`;
+  const html = renderers.chat(`${svg}\n\n**after**`);
+  const src = /src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)?.[1];
+  assert.ok(src, html);
+  assert.equal(decodeURIComponent(src), svg);
+  assert.equal(textOf(/<code[^>]*>([\s\S]*?)<\/code>/.exec(html)[1]), svg);
+  assert.match(html, /<p><strong>after<\/strong><\/p>\s*$/);
+  const unfinished = svg.replace("</svg >", "<svg/>");
+  assert.doesNotMatch(renderers.chat(unfinished), /<img\b/);
+});
+
+check("a self-closing SVG is a complete standalone block", () => {
+  const svg = '<svg width="1" height="1"/>';
+  const html = renderers.chat(`${svg}\n\nnext`);
+  const src = /src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)?.[1];
+  assert.ok(src, html);
+  assert.equal(decodeURIComponent(src), '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+  assert.match(html, /<p>next<\/p>\s*$/);
+});
+
 check("SVG content stays inside the image URL and escaped code", () => {
   const svg = `<svg onload="alert(1)"><script>alert(2)</script><text>'"&amp;</text></svg>`;
   const html = renderers.chat(svg);
@@ -247,6 +278,70 @@ check("query-string links keep legacy-looking & sequences literal", () => {
 
 check("mailto links survive the scheme check", () => {
   assert.equal(marked.parse("[m](mailto:a@b.c)"), '<p><a href="mailto:a@b.c">m</a></p>\n');
+});
+
+// Render one MarkdownContent instance with the project's JSX transform and
+// drive its DOM handlers; the lightbox itself is outside this component.
+const Babel = createRequire(import.meta.url)(join(root, "src/babel.min.js"));
+const markdownJSX = Babel.transform(load("design/ui/markdown.jsx"), { presets: ["react"] }).code;
+function mountMarkdown(text) {
+  let thumb = null;
+  let followedLink;
+  const ImageLightbox = () => {};
+  const win = { marked, copyCodeBlockClick() {} };
+  const React = {
+    createContext: () => null,
+    useContext: () => (event) => { followedLink = event.target.href; },
+    useCallback: (fn) => fn,
+    useMemo: (fn) => fn(),
+    useState: () => [thumb, (next) => { thumb = next; }],
+    Fragment: Symbol(),
+    createElement: (type, props, ...children) => ({ type, props, children }),
+  };
+  vm.runInNewContext(markdownJSX, { window: win, React, ImageLightbox });
+  const render = () => win.MarkdownContent({ text }).children;
+  return { render, ImageLightbox, followedLink: () => followedLink };
+}
+
+function svgThumbnail(naturalWidth) {
+  const source = { open: false };
+  const button = { hidden: false, nextElementSibling: source };
+  const img = {
+    naturalWidth,
+    src: "data:image/svg+xml,%3Csvg%2F%3E",
+    isConnected: true,
+    closest: (selector) => selector === "button.md-svg" ? button : null,
+  };
+  button.firstElementChild = img;
+  return { img, button, source };
+}
+
+check("a pending SVG does not open the lightbox; after decode it opens and can close", () => {
+  const chat = mountMarkdown(diagram);
+  const { img } = svgThumbnail(0);
+  chat.render()[0].props.onClick({ target: img });
+  assert.equal(chat.render()[1], null);
+  img.naturalWidth = 640;
+  chat.render()[0].props.onClick({ target: img });
+  const viewer = chat.render()[1];
+  assert.equal(viewer.type, chat.ImageLightbox);
+  assert.equal(viewer.props.images[0], img.src);
+  viewer.props.onClose();
+  assert.equal(chat.render()[1], null);
+});
+
+check("an SVG decode error hides the preview and reveals its source", () => {
+  const chat = mountMarkdown(diagram);
+  const { img, button, source } = svgThumbnail(0);
+  chat.render()[0].props.onErrorCapture({ target: img });
+  assert.equal(button.hidden, true);
+  assert.equal(source.open, true);
+});
+
+check("Markdown links still reach the link handler", () => {
+  const chat = mountMarkdown("[docs](https://example.test/)");
+  chat.render()[0].props.onClick({ target: { href: "https://example.test/", closest: () => null } });
+  assert.equal(chat.followedLink(), "https://example.test/");
 });
 
 console.log(`markdown: ${passed} checks passed`);
