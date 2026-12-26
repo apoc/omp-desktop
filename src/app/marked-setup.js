@@ -79,7 +79,31 @@
         return v.length <= 2 ? v : ref;
       })
     : s;
+  // Only the image decoder sees SVG markup. Never inline it in the webview,
+  // or make the data URL a navigation target.
+  function svgPreview(code) {
+    let svg = code.trim();
+    if (!/^<svg(?=[\s>])/.test(svg) || !svg.endsWith('</svg>')) return '';
+    if (!/\sxmlns\s*=/.test(svg.slice(0, svg.indexOf('>')))) {
+      svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    }
+    const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    return '<button type="button" class="md-svg"><img alt="SVG" src="' + src + '"></button>';
+  }
+
   window.marked.use({
+    extensions: [{
+      name: 'svgBlock',
+      level: 'block',
+      start(src) {
+        if (this.lexer.options.svgPreview) return src.indexOf('\n<svg');
+      },
+      tokenizer(src) {
+        if (!this.lexer.options.svgPreview || !src.startsWith('<svg')) return;
+        const match = /^<svg(?=[\s>])[\s\S]*?<\/svg>[ \t]*(?=\n|$)/.exec(src);
+        if (match) return { type: 'code', raw: match[0], text: match[0], lang: 'svg' };
+      },
+    }],
     renderer: {
       // One renderer for both token kinds: a block (`<div>…`, a comment, a
       // `<script>` element on its own lines) and an inline tag inside a
@@ -104,9 +128,11 @@
       code({ text, lang }) {
         const code     = text ?? '';
         const language = (lang ?? '').split(/\s/)[0];
+        const preview = this.options.svgPreview && language.toLowerCase() === 'svg'
+          ? svgPreview(code) : '';
         let highlighted;
         try {
-          highlighted = language && hljs.getLanguage(language)
+          highlighted = preview ? escapeHtml(code) : language && hljs.getLanguage(language)
             ? hljs.highlight(code, { language }).value
             : hljs.highlightAuto(code).value;
         } catch (_) {
@@ -118,10 +144,11 @@
         // onClick (copyCodeBlockClick, ui/copy-button.jsx) copies the
         // sibling <code>'s textContent; its icon and label are CSS, so the
         // button adds no text to a manual selection.
-        return '<pre class="code-block copy-host"><code class="hljs' + cls + '">' +
-               highlighted + '</code>' +
-               '<button class="copy-btn is-floating" type="button" aria-label="Copy code" title="Copy code"></button>' +
-               '</pre>';
+        const block = '<pre class="code-block copy-host"><code class="hljs' + cls + '">' +
+                      highlighted + '</code>' +
+                      '<button class="copy-btn is-floating" type="button" aria-label="Copy code" title="Copy code"></button>' +
+                      '</pre>';
+        return preview ? preview + '<details><summary>SVG</summary>' + block + '</details>' : block;
       },
       link({ href, title, tokens, text, autolink }) {
         // Only these schemes can ever be a legitimate chat/diff/plan

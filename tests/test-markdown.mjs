@@ -46,6 +46,7 @@ const { marked } = ctx;
 // and one top-level token at a time (segmentPlan, ui/plan-annotations.jsx).
 const renderers = {
   parse: (md) => marked.parse(md),
+  chat: (md) => marked.parse(md, { svgPreview: true }),
   plan: (md) => marked.lexer(md)
     .filter((t) => t.type !== "space" && t.type !== "def")
     .map((t) => marked.parser([t]))
@@ -57,14 +58,15 @@ const renderers = {
 // `aria-label` are the code-block copy button (issue #33).
 const TAGS = new Set(["p", "br", "strong", "em", "code", "pre", "span", "a", "ul", "ol", "li",
   "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "table", "thead", "tbody", "tr",
-  "th", "td", "del", "input", "img", "button"]);
+  "th", "td", "del", "input", "img", "button", "details", "summary"]);
 const ATTRS = new Set(["class", "href", "title", "align", "start", "type", "checked", "disabled", "src", "alt",
   "aria-label"]);
 function liveMarkup(html) {
   const bad = [];
   for (const [tag, name, attrs] of html.matchAll(/<\/?([a-zA-Z][\w-]*)([^>]*)>/g)) {
     if (!TAGS.has(name.toLowerCase())) { bad.push(tag); continue; }
-    for (const [, attr] of attrs.matchAll(/\s([^\s="'>/]+)/g)) {
+    // Consume quoted values too: spaces in "Copy code" don't start attributes.
+    for (const [, attr] of attrs.matchAll(/\s([^\s="'>/]+)(?:="[^"]*")?/g)) {
       if (!ATTRS.has(attr.toLowerCase())) bad.push(tag);
     }
     const href = /\s(?:href|src)="([^"]*)"/.exec(attrs)?.[1];
@@ -186,6 +188,30 @@ check("fenced code is highlighted and escaped", () => {
 const textOf = (html) => html.replace(/<[^>]*>/g, "")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
   .replace(/&amp;/g, "&");
+const diagram = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 275" width="100%">\n' +
+  '<text>master · integración &amp; ramas</text>\n</svg>';
+for (const md of [diagram, ctx.OMP_MARKDOWN.fenceCode(diagram, "svg")]) {
+  check("chat shows a diagram between paragraphs and preserves copyable source", () => {
+    const html = renderers.chat(`before\n${md}\nafter`);
+    assert.match(html, /^<p>before<\/p>/);
+    assert.match(html, /<p>after<\/p>\s*$/);
+    assert.equal(decodeURIComponent(/src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)[1]), diagram);
+    assert.equal(textOf(/<code[^>]*>([\s\S]*?)<\/code>/.exec(html)[1]), diagram);
+    assert.ok(!renderers.parse(md).includes("<img"));
+  });
+}
+check("SVG content stays inside the image URL and escaped code", () => {
+  const svg = `<svg onload="alert(1)"><script>alert(2)</script><text>'"&amp;</text></svg>`;
+  const html = renderers.chat(svg);
+  assert.deepEqual(liveMarkup(html), []);
+  assert.match(decodeURIComponent(html), /<svg xmlns="http:\/\/www.w3.org\/2000\/svg" onload=/);
+});
+check("unfinished SVG, inline code and other fences remain source", () => {
+  for (const md of [diagram.slice(0, -6), "`<svg></svg>`", ctx.OMP_MARKDOWN.fenceCode(diagram, "xml")]) {
+    assert.ok(!renderers.chat(md).includes("<img"));
+  }
+});
+
 const FENCE = 'const a = "<b>" && b < c;\n\n\tif (x) {\n    return `${a}&amp;`;\n\t}\n// trailing  spaces  ';
 for (const [mode, render] of Object.entries(renderers)) {
   for (const lang of ["js", "", "not-a-language"]) {

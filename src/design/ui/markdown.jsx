@@ -24,17 +24,35 @@ const MarkdownContent = ({ text, streaming }) => {
       return '<p>' + escapeText(text)
         .replace(/\n\n/g, '</p><p>').replace(/\n/g, '<br>') + '</p>';
     }
-    try { return window.marked.parse(text); }
+    try { return window.marked.parse(text, { svgPreview: true }); }
     catch (_) { return '<pre>' + escapeText(text) + '</pre>'; }
   }, [text]);
 
   const onClick = useMarkdownClick();
+  const [thumb, setThumb] = React.useState(null);
   return (
-    <div
-      className={`md-content selectable${streaming ? ' md-streaming' : ''}`}
-      onClick={onClick}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <>
+      <div
+        className={`md-content selectable${streaming ? ' md-streaming' : ''}`}
+        onClick={(e) => {
+          const img = e.target.closest('button.md-svg')?.firstElementChild;
+          if (img?.naturalWidth) setThumb(img);
+          else onClick(e);
+        }}
+        onErrorCapture={(e) => {
+          const button = e.target.closest('button.md-svg');
+          if (button) {
+            button.hidden = true;
+            button.nextElementSibling.open = true;
+          }
+        }}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+      {thumb && (
+        <ImageLightbox images={[thumb.src]} index={0} onClose={() => setThumb(null)}
+          thumbFor={() => thumb.isConnected ? thumb : null} />
+      )}
+    </>
   );
 };
 

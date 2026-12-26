@@ -63,7 +63,8 @@ function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
   const [navigated, setNavigated] = React.useState(false);
 
   const size = natural?.index === index ? natural : null;
-  const rect = size ? _LB_fitRect(size.w, size.h, view.w, view.h) : null;
+  const vector = images[index].startsWith("data:image/svg+xml");
+  const rect = size ? _LB_fitRect(size.w, size.h, view.w, view.h, vector) : null;
   const rectRef = React.useRef(rect);
   rectRef.current = rect;
 
