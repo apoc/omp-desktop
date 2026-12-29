@@ -30,27 +30,29 @@ const MarkdownContent = ({ text, streaming }) => {
 
   const onClick = useMarkdownClick();
   const [thumb, setThumb] = React.useState(null);
+  const images = React.useMemo(() => (thumb ? [thumb.src] : null), [thumb]);
+  const closeViewer = React.useCallback(() => setThumb(null), []);
+  const thumbFor = React.useCallback(() => (thumb?.isConnected ? thumb : null), [thumb]);
   return (
     <>
       <div
         className={`md-content selectable${streaming ? ' md-streaming' : ''}`}
         onClick={(e) => {
-          const img = e.target.closest('button.md-svg')?.firstElementChild;
+          const img = e.target.closest?.('button.md-svg')?.firstElementChild;
           if (img?.naturalWidth) setThumb(img);
           else onClick(e);
         }}
         onErrorCapture={(e) => {
-          const button = e.target.closest('button.md-svg');
+          const button = e.target.closest?.('button.md-svg');
           if (button) {
             button.hidden = true;
-            button.nextElementSibling.open = true;
+            if (button.nextElementSibling) button.nextElementSibling.open = true;
           }
         }}
         dangerouslySetInnerHTML={{ __html: html }}
       />
       {thumb && (
-        <ImageLightbox images={[thumb.src]} index={0} onClose={() => setThumb(null)}
-          thumbFor={() => thumb.isConnected ? thumb : null} />
+        <ImageLightbox images={images} index={0} onClose={closeViewer} thumbFor={thumbFor} />
       )}
     </>
   );

@@ -81,7 +81,7 @@
     : s;
 
   const SVG_OPEN = /^<svg(?=[\s/>])/;
-  const XML_TAG = /<(?:!--[\s\S]*?-->|!\[CDATA\[[\s\S]*?\]\]>|\?[\s\S]*?\?>|(\/?)([\w:.-]+)(?:[^<>"']|"[^"]*"|'[^']*')*>)/y;
+  const XML_TAG = /<(?:!--[\s\S]*?-->|!\[CDATA\[[\s\S]*?\]\]>|\?[\s\S]*?\?>|(\/)([^\s<>"'/=!?]+)\s*>|([^\s<>"'/=!?]+)(?=\s|\/?>)(?:[^<>"']|"[^"]*"|'[^']*')*>)/y;
 
   // Find the source boundary, not a sanitized SVG. Read whole tags (including
   // quoted attributes), comments and CDATA before counting nested SVGs.
@@ -91,26 +91,34 @@
       XML_TAG.lastIndex = at;
       const tag = XML_TAG.exec(src);
       if (!tag) break;
-      if (tag[2] !== 'svg') continue;
+      if ((tag[2] ?? tag[3]) !== 'svg') continue;
       if (tag[1]) depth--;
       else if (!tag[0].endsWith('/>')) depth++;
       if (depth === 0) return XML_TAG.lastIndex;
+      if (depth > 64) return -1;
     }
     return -1;
+  }
+
+  function svgBlock(src) {
+    const end = SVG_OPEN.test(src) ? svgEnd(src) : -1;
+    const trailing = end !== -1 && /^[ \t]*(?=\n|$)/.exec(src.slice(end));
+    return trailing ? src.slice(0, end + trailing[0].length) : '';
   }
 
   // Only the image decoder sees SVG markup. Never inline it in the webview,
   // or make the data URL a navigation target.
   function svgPreview(code) {
     let svg = code.trim();
-    if (!SVG_OPEN.test(svg)) return '';
+    if (!SVG_OPEN.test(svg) || svgEnd(svg) !== svg.length) return '';
     XML_TAG.lastIndex = 0;
-    const opening = XML_TAG.exec(svg)?.[0];
-    if (!opening || (!opening.endsWith('/>') && !/<\/svg\s*>$/.test(svg))) return '';
-    if (!/\sxmlns\s*=/.test(opening)) {
+    const opening = XML_TAG.exec(svg)[0];
+    if (!/\sxmlns\s*=/.test(opening.replace(/"[^"]*"|'[^']*'/g, ''))) {
       svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
     }
-    const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    let src;
+    try { src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
+    catch (_) { return ''; }
     return '<button type="button" class="md-svg"><img alt="SVG" src="' + src + '"></button>';
   }
 
@@ -118,20 +126,29 @@
     extensions: [{
       name: 'svgBlock',
       level: 'block',
-      start(src) {
-        if (this.lexer.options.svgPreview) return src.indexOf('\n<svg');
-      },
       tokenizer(src) {
-        if (!this.lexer.options.svgPreview || !SVG_OPEN.test(src)) return;
-        const end = svgEnd(src);
-        if (end === -1) return;
-        const trailing = /^[ \t]*(?=\n|$)/.exec(src.slice(end));
-        if (trailing) {
-          const raw = src.slice(0, end + trailing[0].length);
-          return { type: 'code', raw, text: raw, lang: 'svg' };
-        }
+        const raw = this.lexer.options.svgPreview && svgBlock(src);
+        if (raw) return { type: 'code', raw, text: raw, lang: 'svg' };
       },
     }],
+    tokenizer: {
+      // End a paragraph at an SVG block. Not an extension `start`: marked calls
+      // that per paragraph without saying where the paragraph ends.
+      paragraph(src) {
+        if (!this.lexer.options.svgPreview) return false;
+        let from = 0;
+        for (const { 0: hit, index } of src.matchAll(/\n(?:<svg(?=[\s/>])|[ \t]*\n)/g)) {
+          const reached = hit === '\n<svg'
+            && this.rules.block.paragraph.exec(src.slice(from, index))?.[0].length === index - from;
+          if (!reached) return false;
+          if (svgBlock(src.slice(index + 1))) {
+            return window.marked.Tokenizer.prototype.paragraph.call(this, src.slice(0, index));
+          }
+          from = index + 1;
+        }
+        return false;
+      },
+    },
     renderer: {
       // One renderer for both token kinds: a block (`<div>…`, a comment, a
       // `<script>` element on its own lines) and an inline tag inside a

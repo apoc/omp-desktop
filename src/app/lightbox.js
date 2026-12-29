@@ -30,6 +30,22 @@
     };
   }
 
+  // Painted sub-rect of `box` under `object-fit: contain` for an image of
+  // aspect `aspectW / aspectH`, centred inside `box`. Falls back to `box`
+  // unchanged when `box` or the aspect has a non-positive dimension.
+  function containRect(box, aspectW, aspectH) {
+    if (!(box.width > 0 && box.height > 0 && aspectW > 0 && aspectH > 0)) return box;
+    const scale = Math.min(box.width / aspectW, box.height / aspectH);
+    const width = aspectW * scale;
+    const height = aspectH * scale;
+    return {
+      left: box.left + (box.width - width) / 2,
+      top: box.top + (box.height - height) / 2,
+      width,
+      height,
+    };
+  }
+
   // Transform that, applied to an element laid out at `to` with
   // `transform-origin: 0 0`, makes it cover `from` exactly — the "first"
   // frame of a FLIP animation from a thumbnail to the enlarged image (and
@@ -47,5 +63,5 @@
     return (((index + delta) % count) + count) % count;
   }
 
-  window.OMP_LIGHTBOX = { fitRect, flipTransform, stepIndex };
+  window.OMP_LIGHTBOX = { fitRect, containRect, flipTransform, stepIndex };
 })();

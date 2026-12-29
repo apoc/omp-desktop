@@ -377,8 +377,9 @@
   <!-- Markdown renderer; MarkdownLinkContext + useMarkdownClick (the
        containers' delegated click: copy buttons, then the link handler
        app-live.jsx provides). Destructures window.copyCodeBlockClick
-       (copy-button.jsx, above); plan-annotations.jsx destructures
-       useMarkdownClick at top level. -->
+       (copy-button.jsx, above); late-bound render-time reference to
+       ImageLightbox (design/chat/image-lightbox.jsx, below);
+       plan-annotations.jsx destructures useMarkdownClick at top level. -->
   <script type="text/babel" src="design/ui/markdown.jsx"></script>
   <script type="text/babel" src="design/ui/plan-annotations.jsx"></script>
   <!-- Also ImageThumbs and useModalLayer; user-bubble.jsx, tool-card.jsx

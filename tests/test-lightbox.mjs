@@ -67,6 +67,33 @@ check("unknown natural size (not decoded yet) yields no rect", () => {
   assert.equal(L.fitRect(undefined, 100, 1280, 800), null);
 });
 
+// ── containRect ──────────────────────────────────────────────────────────
+
+check("containRect pillarboxes a tall aspect inside a wide box", () => {
+  const r = L.containRect({ left: 10, top: 20, width: 400, height: 100 }, 50, 100);
+  assert.deepEqual(r, { left: 185, top: 20, width: 50, height: 100 });
+});
+
+check("containRect letterboxes a wide aspect inside a tall box", () => {
+  const r = L.containRect({ left: 10, top: 20, width: 100, height: 400 }, 100, 50);
+  assert.deepEqual(r, { left: 10, top: 195, width: 100, height: 50 });
+});
+
+check("containRect preserves geometry when aspects already match", () => {
+  const r = L.containRect({ left: 10, top: 20, width: 200, height: 100 }, 400, 200);
+  assert.deepEqual(r, { left: 10, top: 20, width: 200, height: 100 });
+});
+
+check("containRect returns box unchanged for non-positive inputs", () => {
+  const box = { left: 10, top: 20, width: 200, height: 100 };
+  assert.equal(L.containRect(box, 0, 100), box);
+  assert.equal(L.containRect(box, 100, -5), box);
+  const empty = { left: 10, top: 20, width: 0, height: 100 };
+  assert.equal(L.containRect(empty, 100, 100), empty);
+  const negH = { left: 10, top: 20, width: 100, height: -1 };
+  assert.equal(L.containRect(negH, 100, 100), negH);
+});
+
 // ── flipTransform ────────────────────────────────────────────────────────
 
 check("flipTransform maps the enlarged rect exactly onto the thumbnail", () => {

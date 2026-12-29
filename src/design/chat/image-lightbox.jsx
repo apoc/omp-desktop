@@ -13,7 +13,7 @@
    useModalLayer (the modal behaviour it shares with chat/file-preview.jsx).
    ═════════════════════════════════════════════════════════════════════ */
 const { Icon: _LB_Icon } = window;
-const { fitRect: _LB_fitRect, flipTransform: _LB_flipTransform, stepIndex: _LB_stepIndex } = window.OMP_LIGHTBOX;
+const { fitRect: _LB_fitRect, containRect: _LB_containRect, flipTransform: _LB_flipTransform, stepIndex: _LB_stepIndex } = window.OMP_LIGHTBOX;
 const { toDataUrl: _LB_toDataUrl } = window.OMP_IMAGES;
 
 const _LB_EASE = "cubic-bezier(0.22, 1, 0.36, 1)"; // --ease-out
@@ -26,6 +26,10 @@ function _LB_reducedMotion() {
 
 function _LB_viewport() {
   return { w: window.innerWidth, h: window.innerHeight };
+}
+
+function _LB_thumbTransform(thumb, rect) {
+  return _LB_flipTransform(_LB_containRect(thumb.getBoundingClientRect(), rect.width, rect.height), rect);
 }
 
 // Modal: the app behind (#root — a modal renders in a portal on <body>) is
@@ -85,7 +89,7 @@ function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
     const thumb = thumbFor(index);
     if (!thumb || _LB_reducedMotion()) return;
     imgRef.current.animate(
-      [{ transform: _LB_flipTransform(thumb.getBoundingClientRect(), rect) }, { transform: "none" }],
+      [{ transform: _LB_thumbTransform(thumb, rect) }, { transform: "none" }],
       { duration: _LB_OPEN_MS, easing: _LB_EASE },
     );
   });
@@ -104,7 +108,7 @@ function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
     const start = getComputedStyle(img).transform;
     img.getAnimations().forEach((a) => a.cancel());
     const anim = img.animate(
-      [{ transform: start }, { transform: _LB_flipTransform(thumb.getBoundingClientRect(), rect) }],
+      [{ transform: start }, { transform: _LB_thumbTransform(thumb, rect) }],
       { duration: _LB_CLOSE_MS, easing: _LB_EASE, fill: "forwards" },
     );
     anim.onfinish = onClose;
