@@ -1,13 +1,14 @@
 /* ═════════════════════════════════════════════════════════════════════
    chat/image-lightbox.jsx — enlarged view of a message's attached images
-   (issue #25). Opens with a FLIP "pop out" from the clicked thumbnail and
-   shrinks back into the current one on close.
+   (issue #25) and markdown SVG diagrams. Opens with a FLIP "pop out" from
+   the clicked thumbnail and shrinks back into the current one on close.
 
-   Props: { images, index, onIndex, onClose, thumbFor }
-     images   — image src strings (data URLs) of one message
-     index    — image shown; onIndex(i) switches it
+   Props: { images, index, onIndex, onClose, thumbFor, label }
+     images   — image src strings (data URLs) of one message or diagram
+     index    — image shown; onIndex(i) switches it (optional for single)
      onClose  — called once the close animation has finished
      thumbFor — i → the thumbnail element to fly from / back into
+     label    — optional dialog name and alt text (default "Attached image")
 
    Also ImageThumbs (a message's thumbnail strip, opening the viewer) and
    useModalLayer (the modal behaviour it shares with chat/file-preview.jsx).
@@ -51,7 +52,7 @@ function useModalLayer(scrimRef) {
   }, [scrimRef]);
 }
 
-function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
+function ImageLightbox({ images, index, onIndex, onClose, thumbFor, label }) {
   const count = images.length;
   const [view, setView] = React.useState(_LB_viewport);
   // Natural size of images[index]; tagged with its index so a stale size
@@ -156,16 +157,16 @@ function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
       className={`lightbox${closing ? " is-closing" : ""}`}
       role="dialog"
       aria-modal="true"
-      aria-label={OMP_TR("Attached image")}
+      aria-label={label || OMP_TR("Attached image")}
       tabIndex={-1}
       onClick={close}
     >
       <img
         key={index}
         ref={imgRef}
-        className={`lightbox-img${navigated ? " is-swap" : ""}`}
+        className={`lightbox-img${navigated ? " is-swap" : ""}${vector ? " is-vector" : ""}`}
         src={images[index]}
-        alt={`attached image ${index + 1} of ${count}`}
+        alt={label || `attached image ${index + 1} of ${count}`}
         style={imgStyle}
         onLoad={(e) => readNatural(e.currentTarget)}
       />

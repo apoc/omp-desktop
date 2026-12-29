@@ -80,6 +80,7 @@
       })
     : s;
 
+  const XML_PROLOG = /^(?:\s|<!--[\s\S]*?-->|<\?[\s\S]*?\?>)*/;
   const SVG_OPEN = /^<svg(?=[\s/>])/;
   const SVG_USE = /(?:^|:)use$/i;
   const XML_TAG = /<(?:!--[\s\S]*?-->|!\[CDATA\[[\s\S]*?\]\]>|\?[\s\S]*?\?>|(\/)([^\s<>"'/=!?]+)\s*>|([^\s<>"'/=!?]+)(?=\s|\/?>)(?:[^<>"']|"[^"]*"|'[^']*')*>)/y;
@@ -114,7 +115,7 @@
   // Only the image decoder sees SVG markup. Never inline it in the webview,
   // or make the data URL a navigation target.
   function svgPreview(code) {
-    let svg = code.trim();
+    let svg = code.slice(XML_PROLOG.exec(code)[0].length).trimEnd();
     if (!SVG_OPEN.test(svg) || svgEnd(svg, true) !== svg.length) return '';
     XML_TAG.lastIndex = 0;
     const opening = XML_TAG.exec(svg)[0];
@@ -124,7 +125,7 @@
     let src;
     try { src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
     catch (_) { return ''; }
-    return '<button type="button" class="md-svg"><img alt="SVG" src="' + src + '"></button>';
+    return '<button type="button" class="md-svg" aria-label="Enlarge SVG diagram"><img alt="SVG" src="' + src + '"></button>';
   }
 
   window.marked.use({
@@ -198,7 +199,7 @@
                       highlighted + '</code>' +
                       '<button class="copy-btn is-floating" type="button" aria-label="Copy code" title="Copy code"></button>' +
                       '</pre>';
-        return preview ? preview + '<details><summary>SVG</summary>' + block + '</details>' : block;
+        return preview ? preview + '<details><summary>SVG source</summary>' + block + '</details>' : block;
       },
       link({ href, title, tokens, text, autolink }) {
         // Only these schemes can ever be a legitimate chat/diff/plan

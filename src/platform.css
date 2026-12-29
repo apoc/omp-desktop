@@ -86,7 +86,11 @@
   cursor: zoom-in; border-radius: 8px;
 }
 .md-content .md-svg:focus-visible { outline: 2px solid var(--accent); }
-.md-content .md-svg img { display: block; width: 100%; max-height: 60vh; object-fit: contain; }
+/* Intrinsic sizing avoids upscaling small SVGs; white plate keeps default-black strokes legible on dark themes. */
+.md-content .md-svg img {
+  display: block; width: auto; max-width: 100%; max-height: 60vh;
+  margin: 0 auto; object-fit: contain; background: #fff; border-radius: 8px;
+}
 .md-content .md-svg + details { margin-bottom: 0.75em; }
 .md-content .md-svg + details summary {
   width: fit-content; cursor: pointer; color: var(--fg-3);

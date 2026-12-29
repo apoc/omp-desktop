@@ -124,6 +124,7 @@ const JobRow = React.memo(function JobRow({ msg, idx, highlighted }) {
 // and `onLoadOlderHistory` drive the compacted-history row at the top.
 function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, onAskAnswer, onAskDialogAnswer, onAskFormAnswer, onConfirmAsk, onCancelAsk, onGrantApproval, onStopRetry, hasProjectPath, onInspectSubagent, onOpenFile, onPreviewFile, onOpenKanban, projectRoot, foldModes, collapseAfter, collapseOverrides, onToggleCollapse, followOutput = true, submitKey = "enter", olderHistory, transcriptMax = 0, onLoadOlderHistory }) {
   const scrollRef   = React.useRef(null);
+  const padRef      = React.useRef(null);
   const pinnedRef   = React.useRef(true);   // assume start pinned to bottom
   const prevTopRef  = React.useRef(0);
   const lastIdRef   = React.useRef(null);
@@ -149,6 +150,12 @@ function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, 
   const stickToBottom = (el) => {
     el.scrollTop = el.scrollHeight;
     prevTopRef.current = el.scrollTop;
+  };
+
+  const applyOutput = (el, repin) => {
+    const next = _CV_afterOutput({ pinned: pinnedRef.current, follow: followRef.current, repin }, el);
+    if (next.pinned !== pinnedRef.current) setPinned(next.pinned);
+    if (next.stick) stickToBottom(el);
   };
 
   // Only a real user scroll — up and away from the bottom — unpins.
@@ -185,22 +192,37 @@ function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, 
     const repin = !renderedRef.current || _CV_shouldRepin(lastIdRef.current, messages);
     renderedRef.current = true;
     lastIdRef.current = messages[messages.length - 1]?._id ?? null;
-    const next = _CV_afterOutput({ pinned: pinnedRef.current, follow: followRef.current, repin }, el);
-    if (next.pinned !== pinnedRef.current) setPinned(next.pinned);
-    if (next.stick) stickToBottom(el);
+    applyOutput(el, repin);
   }, [messages]);
 
   // The composer below grows and shrinks on its own (the queue strip, image
-  // attachments, a growing draft), which shortens this view from below
-  // with no scroll event and no new message: keep a pinned view on the
-  // latest line through that. `stickToBottom` reads refs only, so the
-  // first render's copy stays valid.
+  // attachments, a growing draft), shortening the viewport from below, and
+  // late-loading images/SVGs can grow `.chat-pad` after render — both without
+  // a scroll event or new message. Viewport resizes keep a pinned view stuck;
+  // native capture `load`/`error` listeners on `.chat-pad` (not React's
+  // `onLoadCapture`, so portalled ImageLightbox `<img>` events never reach it,
+  // and `error` covers broken SVGs whose `onErrorCapture` opens `<details>`)
+  // route media growth through `applyOutput` without pulling the view down on
+  // user-driven expansions. `stickToBottom` and `applyOutput` touch refs and
+  // state setters only, so the first render's copies stay valid.
   React.useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return undefined;
-    const ro = new ResizeObserver(() => { if (pinnedRef.current) stickToBottom(el); });
+    const pad = padRef.current;
+    if (!el || !pad) return undefined;
+    const ro = new ResizeObserver(() => {
+      if (pinnedRef.current) stickToBottom(el);
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    const onMedia = (e) => {
+      if (e.target?.tagName === "IMG" && pinnedRef.current) applyOutput(el, false);
+    };
+    pad.addEventListener("load", onMedia, true);
+    pad.addEventListener("error", onMedia, true);
+    return () => {
+      ro.disconnect();
+      pad.removeEventListener("load", onMedia, true);
+      pad.removeEventListener("error", onMedia, true);
+    };
   }, []);
 
   // Only the last completed assistant message is annotatable in plan mode
@@ -221,7 +243,7 @@ function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, 
   return (
     <div className="chat-wrap">
       <div className="chat-scroll selectable" ref={scrollRef} onScroll={onScroll}>
-        <div className="chat-pad" style={_CV_PAD_STYLE}>
+        <div className="chat-pad" ref={padRef} style={_CV_PAD_STYLE}>
           {showEarlier && (
             <_CV_EarlierHistoryRow loading={!!olderHistory.loading} error={olderHistory.error ?? null} onLoad={onLoadOlderHistory} />
           )}

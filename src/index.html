@@ -374,12 +374,14 @@
        destructure it at top level. -->
   <script type="text/babel" src="design/ui/collapse-toggle.jsx"></script>
   <script type="text/babel" src="design/ui/sparks.jsx"></script>
-  <!-- Markdown renderer; MarkdownLinkContext + useMarkdownClick (the
+  <!-- Markdown renderer; MarkdownLinkContext + useMarkdownSvg (the
        containers' delegated click: copy buttons, then the link handler
-       app-live.jsx provides). Destructures window.copyCodeBlockClick
-       (copy-button.jsx, above); late-bound render-time reference to
-       ImageLightbox (design/chat/image-lightbox.jsx, below);
-       plan-annotations.jsx destructures useMarkdownClick at top level. -->
+       app-live.jsx provides, plus SVG error fallback and lightbox trigger).
+       Destructures window.copyCodeBlockClick (copy-button.jsx, above);
+       late-bound render-time reference to ImageLightbox
+       (design/chat/image-lightbox.jsx, below); plan-annotations.jsx
+       destructures useMarkdownSvg at top level (and reaches ImageLightbox
+       at render time through it). -->
   <script type="text/babel" src="design/ui/markdown.jsx"></script>
   <script type="text/babel" src="design/ui/plan-annotations.jsx"></script>
   <!-- Also ImageThumbs and useModalLayer; user-bubble.jsx, tool-card.jsx

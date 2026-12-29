@@ -8,7 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Chat now shows SVG diagrams directly, whether written as standalone SVG or in an `svg` code block. Click a diagram to enlarge it, or expand **SVG** to read and copy its source. SVGs containing `<use>` are shown as source code blocks instead of a preview.
+- Chat now shows SVG diagrams directly, whether written as standalone SVG or in an `svg` code block. Click a diagram to enlarge it, or expand **SVG source** to read and copy its source. SVGs containing `<use>` are shown as source code blocks instead of a preview.
+
+### Fixed
+
+- Late-loading images and SVG diagrams now keep a pinned chat at the bottom instead of stopping short of the latest line.
 
 ## [0.17.0] - 2026-12-18
 

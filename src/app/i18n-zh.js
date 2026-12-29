@@ -355,6 +355,7 @@ window.OMP_I18N.add("zh", {
   "attach image": "附加图片",
   "attached image": "已附加图片",
   "Attached image": "已附加图片",
+  "SVG diagram": "SVG 图表",
   "remove": "移除",
   "thinking": "思考",
   "thinking ·": "思考 ·",

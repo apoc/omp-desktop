@@ -3,19 +3,20 @@
    so each top-level token (paragraph, heading, list) becomes its own
    commentable block. */
 
-const { Icon: _PA_Icon, useMarkdownClick: _PA_useClick } = window;
+const { Icon: _PA_Icon, useMarkdownSvg: _PA_useSvg } = window;
 
 // paragraphs / headings / lists of the streamed plan before sending feedback.
 function segmentPlan(text) {
   if (!text) return [];
   try {
     if (!window.marked) throw new Error("no marked");
-    const tokens = window.marked.lexer(text);
+    const opts = { ...window.marked.defaults, svgPreview: true };
+    const tokens = window.marked.lexer(text, opts);
     return tokens
       // `def` (link reference definition, emitted since marked 16.2) renders
       // to nothing; the links it defines are already resolved at lex time.
       .filter(t => t.type !== "space" && t.type !== "def")
-      .map((t, i) => ({ index: i, kind: t.type, raw: t.raw ?? "", html: window.marked.parser([t]) }));
+      .map((t, i) => ({ index: i, kind: t.type, raw: t.raw ?? "", html: window.marked.parser([t], opts) }));
   } catch {
     return [{ index: 0, kind: "paragraph", raw: text, html: `<pre>${text.replace(/</g,"&lt;")}</pre>` }];
   }
@@ -55,7 +56,7 @@ const CommentForm = ({ block, initial, onSave, onCancel }) => {
 const AnnotablePlan = ({ text, annotations, onAnnotate }) => {
   const [selectedBlock, setSelectedBlock] = React.useState(null);
   const blocks = React.useMemo(() => segmentPlan(text), [text]);
-  const onBlockClick = _PA_useClick();
+  const { onClick: onBlockClick, onErrorCapture: onBlockError, lightbox } = _PA_useSvg();
 
   if (blocks.length === 0) return (
     <div className="md-content selectable" style={{ color: "var(--fg-4)", fontFamily: "var(--font-mono)", fontSize: "var(--d-text-sm)" }}>
@@ -74,6 +75,7 @@ const AnnotablePlan = ({ text, annotations, onAnnotate }) => {
             className={`plan-block${isOpen ? " is-selected" : ""}${ann ? " has-comment" : ""}`}>
             <div className="plan-block-body md-content selectable"
               onClick={onBlockClick}
+              onErrorCapture={onBlockError}
               dangerouslySetInnerHTML={{ __html: block.html }} />
             {!isHr && (
               <button className="plan-block-add" title={ann ? "edit comment" : "add comment"}
@@ -103,6 +105,7 @@ const AnnotablePlan = ({ text, annotations, onAnnotate }) => {
           </div>
         );
       })}
+      {lightbox}
     </div>
   );
 };

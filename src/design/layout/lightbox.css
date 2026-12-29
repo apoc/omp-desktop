@@ -35,6 +35,8 @@
   background: var(--bg-surface);
   user-select: none;
 }
+/* White plate keeps default-black SVG strokes legible on dark themes. */
+.lightbox-img.is-vector { background: #fff; }
 .lightbox-img.is-swap { animation: lbFadeIn 180ms var(--ease-out); }
 
 .lightbox-btn {
