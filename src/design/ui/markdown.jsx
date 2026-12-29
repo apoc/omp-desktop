@@ -47,6 +47,7 @@ const escapeText = (text) =>
 
 // ── Markdown renderer — uses marked + highlight.js when available ─────────
 const MarkdownContent = ({ text, streaming }) => {
+  const locale = window.OMP_I18N.useLocale();
   const html = React.useMemo(() => {
     if (!text) return '';
     if (!window.marked) {
@@ -56,7 +57,7 @@ const MarkdownContent = ({ text, streaming }) => {
     }
     try { return window.marked.parse(text, { svgPreview: !streaming }); }
     catch (_) { return '<pre>' + escapeText(text) + '</pre>'; }
-  }, [text, streaming]);
+  }, [text, streaming, locale]);
 
   const { onClick, onErrorCapture, lightbox } = useMarkdownSvg();
   return (

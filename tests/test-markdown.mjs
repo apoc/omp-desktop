@@ -77,6 +77,7 @@ function createReactStub(onFollowLink) {
     },
     useEffect: () => {},
     useLayoutEffect: () => {},
+    useSyncExternalStore: (_sub, getSnapshot) => getSnapshot(),
     Fragment: Symbol(),
     createElement: (type, props, ...children) => ({ type, props, children }),
   };
@@ -95,6 +96,7 @@ function mount(kind, initialText = "", initialStreaming = false) {
     copyCodeBlockClick() {},
     React,
     ImageLightbox,
+    OMP_I18N: { useLocale: () => "en" },
     OMP_TR: (s) => s,
     ...(kind === "plan" ? { Icon: stub, TOOL_META: {}, Sparkline: stub, TokenGauge: stub, ActivityRadar: stub } : {}),
   };
@@ -274,6 +276,18 @@ for (const md of [diagram, ctx.OMP_MARKDOWN.fenceCode(diagram, "svg")]) {
   });
 }
 
+check("svgPreview off keeps bare SVG and paragraph-followed SVG as escaped paragraphs", () => {
+  assert.equal(
+    renderers.parse(diagram),
+    '<p>&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 640 275&quot; width=&quot;100%&quot;&gt;\n' +
+      '&lt;text&gt;master · integración &amp;amp; ramas&lt;/text&gt;\n&lt;/svg&gt;</p>\n',
+  );
+  assert.equal(
+    renderers.parse("before\n<svg><rect/></svg>"),
+    "<p>before\n&lt;svg&gt;&lt;rect/&gt;&lt;/svg&gt;</p>\n",
+  );
+});
+
 check("fenced SVG with XML declaration and comments previews while keeping verbatim source", () => {
   const prologSvg = '<?xml version="1.0" encoding="UTF-8"?>\n<!-- diagram comment -->\n<svg viewBox="0 0 10 10"><rect/></svg>';
   const html = renderers.chat(ctx.OMP_MARKDOWN.fenceCode(prologSvg, "svg"));
@@ -356,14 +370,18 @@ check("malformed SVG closing tag renders as escaped HTML text", () => {
 });
 
 check("xmlns inside a quoted attribute value does not suppress xmlns injection", () => {
-  const svg = '<svg data-note=" xmlns=1" width="10" height="10"><rect/></svg>';
-  const html = renderers.chat(svg);
-  const src = /src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)?.[1];
-  assert.ok(src, html);
-  assert.equal(
-    decodeURIComponent(src),
-    '<svg xmlns="http://www.w3.org/2000/svg" data-note=" xmlns=1" width="10" height="10"><rect/></svg>',
-  );
+  for (const svg of [
+    '<svg data-note=" xmlns=1" width="10" height="10"><rect/></svg>',
+    "<svg data-note=' xmlns=1'><rect/></svg>",
+  ]) {
+    const html = renderers.chat(svg);
+    const src = /src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)?.[1];
+    assert.ok(src, svg);
+    assert.equal(
+      decodeURIComponent(src),
+      svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"'),
+    );
+  }
 });
 
 check("lone UTF-16 surrogate in fenced SVG falls back to a code block without throwing", () => {
@@ -375,13 +393,13 @@ check("lone UTF-16 surrogate in fenced SVG falls back to a code block without th
   assert.match(html, /<p>after<\/p>\s*$/);
 });
 
-function assertLinear(label, build, n) {
-  renderers.chat(build(Math.max(1, n >> 2)));
+function assertLinear(label, build, n, run = renderers.chat) {
+  run(build(Math.max(1, n >> 2)));
   const t0 = performance.now();
-  renderers.chat(build(n));
+  run(build(n));
   const t1 = performance.now() - t0;
   const t2 = performance.now();
-  const out = renderers.chat(build(n * 4));
+  const out = run(build(n * 4));
   const t4 = performance.now() - t2;
   assert.ok(t4 < Math.max(250, t1 * 12) && t4 < 2500,
     `${label}: expected linear scan, t(N)=${t1.toFixed(1)}ms t(4N)=${t4.toFixed(1)}ms`);
@@ -401,13 +419,38 @@ check("non-ASCII XML element names inside fenced SVG still preview", () => {
 check("svgBlock stays linear on repeated unclosed SVGs, prose, and rejected <svg> candidates", () => {
   for (const [label, build, n] of [
     ["unclosed", (k) => "<svg>\n\n".repeat(k), 2000],
+    ["unclosed-comment", (k) => "<svg><!--\n\n".repeat(k), 14000],
+    ["eof-comment-close", (k) => "<svg><!--\n\n".repeat(k) + "-->", 14000],
+    ["unclosed-cdata", (k) => "<svg><![CDATA[\n\n".repeat(k), 16000],
+    ["unclosed-pi", (k) => "<svg><?\n\n".repeat(k), 14000],
+    ["tag-tail", (k) => "<svg><!--\n\n".repeat(k) + "-->" + "<a/>".repeat(k * 3), 2000],
+    ["comment-hidden", (k) => "<svg>--><!--\n\n".repeat(k), 4000],
+    ["quote-hidden", (k) => '<svg>"/><a b="\n\n'.repeat(k), 4000],
     ["prose", (k) => "word word word word word word\n\n".repeat(k), 10000],
+    ["dense-hr", (k) => "some text line here\n***\n".repeat(k), 12000],
+    ["para-svg-repeat", (k) => "a\n<svg/>\n".repeat(k), 4000],
     ["svg-icon", (k) => "a\n<svg-icon/>\n\n".repeat(k), 5000],
     ["open", (k) => "x\n<svg \n".repeat(k), 2000],
     ["trail", (k) => "x\n<svg/> y\n".repeat(k), 2000],
     ["split-unclosed", (k) => "x\n# h\n".repeat(k) + "x\n" + "<svg>\n".repeat(k), 1000],
   ]) {
     assertLinear(label, build, n);
+  }
+  assertLinear(
+    "para-unclosed-comment",
+    (k) => "x\n<svg><!--\n".repeat(k),
+    12000,
+    (src) => new marked.Lexer({ ...marked.defaults, svgPreview: true }).blockTokens(src, []),
+  );
+  // Lazy-continuation blockquote reusing its token array across chunks still previews a later SVG.
+  const reusedQuote = renderers.chat(
+    "> <svg><!-- never closed" + " pad".repeat(20) + "\nlazy\n> <svg><!-- ok --><rect/></svg>",
+  );
+  assert.ok(reusedQuote.includes(SVG_IMG), reusedQuote);
+  // Long paragraphs across the 256-char window boundary with `\n<svg\n...>` still split and preview.
+  for (const pad of [251, 256, 300]) {
+    const longPara = renderers.chat("a".repeat(pad) + "\n<svg\nwidth='1'><rect/></svg>");
+    assert.match(longPara, new RegExp(`^<p>${"a".repeat(pad)}</p>\\s*` + SVG_BTN));
   }
   assert.match(renderers.chat("a\n\n<svg/>"), new RegExp("^<p>a</p>\\s*" + SVG_BTN));
   assert.ok(renderers.chat("- x\n<svg/>").includes(`<li>x${SVG_BTN}`));
@@ -417,12 +460,28 @@ check("svgBlock stays linear on repeated unclosed SVGs, prose, and rejected <svg
   assert.doesNotMatch(renderers.chat(ctx.OMP_MARKDOWN.fenceCode(nested(65), "svg")), /<img\b/);
 });
 
+check("svgBlock failed-scan budget preserves previews within budget and leaves fenced SVGs working once spent", () => {
+  const pad = "prose words here ".repeat(150) + "\n\n";
+  const good = "<svg><rect/></svg>";
+  const fenced = ctx.OMP_MARKDOWN.fenceCode(good, "svg");
+  // Failed openings within budget (~30 KB) do not suppress a following bare SVG.
+  assert.ok(renderers.chat(("<svg>\n\n" + pad).repeat(12) + good).includes(SVG_IMG));
+  // Valid bare SVGs (~200 KB) do not consume the failed-scan budget.
+  assert.equal(renderers.chat((good + "\n\n" + pad).repeat(80)).split(SVG_IMG).length, 81);
+  // Once failed scans exhaust the 4e6 budget, later bare SVGs stay text while fenced ones still preview.
+  const exhausted = ("<svg>\n\n" + pad).repeat(80);
+  assert.ok(!renderers.chat(exhausted + good).includes(SVG_IMG));
+  assert.ok(renderers.chat(exhausted + fenced).includes(SVG_IMG));
+});
+
 check("SVG preview rejects <use> elements in bare and fenced SVGs", () => {
   const cases = [
     '<svg><defs><rect id="a" width="1" height="1"/></defs><use href="#a"/></svg>',
     '<svg xmlns:xlink="http://www.w3.org/1999/xlink"><defs><rect id="a"/></defs><use xlink:href="#a"/></svg>',
     '<svg><defs><rect id="a"/></defs><use href="#a"></use></svg>',
     '<svg xmlns:s="http://www.w3.org/2000/svg"><defs><rect id="a"/></defs><s:use href="#a"/></svg>',
+    '<svg xmlns:a\u1680="http://www.w3.org/2000/svg"><defs><rect id="a"/></defs><a\u1680:use href="#a"/></svg>',
+    '<svg xmlns:a\uFEFF="http://www.w3.org/2000/svg"><defs><rect id="a"/></defs><a\uFEFF:use href="#a"/></svg>',
     '<svg><defs><rect id="a"/></defs><USE href="#a"/></svg>',
     '<svg><svg><defs><rect id="a"/></defs><use href="#a"/></svg></svg>',
     '<svg><defs><g id="a"><rect width="1" height="1"/></g><g id="b"><use href="#a"/><use href="#a"/></g><g id="c"><use href="#b"/><use href="#b"/></g></defs><use href="#c"/></svg>',
@@ -452,6 +511,105 @@ check("SVG preview allows comments, CDATA, text, attributes and non-use tags con
       assert.ok(html.includes(SVG_IMG), md);
     }
   }
+});
+
+check("SVG parser handles single-quoted />, in-SVG PI, trailing spaces, fence info/case, and xmlns variants", () => {
+  // Single-quoted `/>` inside attribute must not self-close the root tag
+  const sq = "<svg data-label='/>'><rect/></svg>";
+  assert.ok(renderers.chat(sq).includes(SVG_IMG), sq);
+  // In-SVG processing instruction
+  const pi = "<svg><?pi ?><rect/></svg>";
+  assert.ok(renderers.chat(pi).includes(SVG_IMG), pi);
+  // Trailing horizontal spaces after </svg> on a bare block
+  const trailing = renderers.chat("<svg><rect/></svg>   \n\nafter");
+  assert.ok(trailing.includes(SVG_IMG), trailing);
+  assert.match(trailing, /<p>after<\/p>\s*$/);
+  // Uppercase SVG fence and info string after svg fence
+  for (const lang of ["SVG", 'svg title="x"']) {
+    const fenced = renderers.chat(`\`\`\`${lang}\n<svg><rect/></svg>\n\`\`\``);
+    assert.ok(fenced.includes(SVG_IMG), lang);
+  }
+  // Spaced and single-quoted xmlns do not double-inject xmlns
+  for (const raw of [
+    '<svg xmlns = "http://www.w3.org/2000/svg"><rect/></svg>',
+    "<svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>",
+  ]) {
+    const html = renderers.chat(raw);
+    const src = /src="data:image\/svg\+xml;charset=utf-8,([^"]+)"/.exec(html)?.[1];
+    assert.ok(src, raw);
+    assert.equal(decodeURIComponent(src), raw);
+  }
+});
+
+check("SVG labels fall back to English without OMP_TR, localize with i18n-zh, escape HTML, and update on locale change", () => {
+  // Without OMP_TR (e.g. phone page): English fallback
+  assert.equal(ctx.OMP_TR, undefined);
+  const enHtml = renderers.chat(diagram);
+  assert.ok(enHtml.includes('aria-label="Enlarge SVG diagram"'), enHtml);
+  assert.ok(enHtml.includes("<details><summary>SVG source</summary>"), enHtml);
+
+  // With real i18n.js + i18n-zh.js + MarkdownContent & AnnotablePlan
+  const { React, resetSlot } = createReactStub();
+  const stub = () => {};
+  const i18nCtx = vm.createContext({
+    document,
+    console,
+    URL,
+    navigator: { language: "en-US" },
+    localStorage: { getItem: () => null },
+    React,
+    ImageLightbox: stub,
+    copyCodeBlockClick: stub,
+    Icon: stub,
+    TOOL_META: {},
+    Sparkline: stub,
+    TokenGauge: stub,
+    ActivityRadar: stub,
+  });
+  i18nCtx.window = i18nCtx;
+  for (const f of ["app/i18n.js", "app/i18n-zh.js", "marked.min.js", "highlight.min.js", "app/marked-setup.js"]) {
+    vm.runInContext(load(f), i18nCtx, { filename: f });
+  }
+  vm.runInContext(markdownJSX, i18nCtx);
+  vm.runInContext(planJSX, i18nCtx);
+
+  // MarkdownContent recomputes SVG labels when locale changes en -> zh with same text prop
+  resetSlot();
+  const mdEn = i18nCtx.MarkdownContent({ text: diagram, streaming: false }).children[0].props.dangerouslySetInnerHTML.__html;
+  assert.ok(mdEn.includes('aria-label="Enlarge SVG diagram"'), mdEn);
+  assert.ok(mdEn.includes("<details><summary>SVG source</summary>"), mdEn);
+
+  i18nCtx.OMP_I18N.set("zh");
+  resetSlot();
+  const mdZh = i18nCtx.MarkdownContent({ text: diagram, streaming: false }).children[0].props.dangerouslySetInnerHTML.__html;
+  assert.ok(mdZh.includes('aria-label="放大 SVG 图表"'), mdZh);
+  assert.ok(mdZh.includes("<details><summary>SVG 源码</summary>"), mdZh);
+
+  // AnnotablePlan recomputes SVG labels when locale changes en -> zh with same text prop
+  const planHooks = createReactStub();
+  i18nCtx.React = planHooks.React;
+  i18nCtx.OMP_I18N.set("en");
+  planHooks.resetSlot();
+  const planEn = i18nCtx.AnnotablePlan({ text: diagram, annotations: {}, onAnnotate: stub }).children[0][0].children[0].props.dangerouslySetInnerHTML.__html;
+  assert.ok(planEn.includes('aria-label="Enlarge SVG diagram"'), planEn);
+  assert.ok(planEn.includes("<details><summary>SVG source</summary>"), planEn);
+
+  i18nCtx.OMP_I18N.set("zh");
+  planHooks.resetSlot();
+  const planZh = i18nCtx.AnnotablePlan({ text: diagram, annotations: {}, onAnnotate: stub }).children[0][0].children[0].props.dangerouslySetInnerHTML.__html;
+  assert.ok(planZh.includes('aria-label="放大 SVG 图表"'), planZh);
+  assert.ok(planZh.includes("<details><summary>SVG 源码</summary>"), planZh);
+
+  // HTML-special characters in a translation are escaped in aria-label and <summary>
+  i18nCtx.OMP_I18N.add("xx", {
+    "Enlarge SVG diagram": 'Enlarge "A" & <B>',
+    "SVG source": "<b>src & '1'</b>",
+  });
+  i18nCtx.OMP_I18N.set("xx");
+  const escapedHtml = i18nCtx.marked.parse(diagram, { svgPreview: true });
+  assert.ok(escapedHtml.includes('aria-label="Enlarge &quot;A&quot; &amp; &lt;B&gt;"'), escapedHtml);
+  assert.ok(escapedHtml.includes("<details><summary>&lt;b&gt;src &amp; &#39;1&#39;&lt;/b&gt;</summary>"), escapedHtml);
+  assert.deepEqual(liveMarkup(escapedHtml), [], escapedHtml);
 });
 
 const FENCE = 'const a = "<b>" && b < c;\n\n\tif (x) {\n    return `${a}&amp;`;\n\t}\n// trailing  spaces  ';

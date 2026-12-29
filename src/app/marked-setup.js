@@ -81,9 +81,13 @@
     : s;
 
   const XML_PROLOG = /^(?:\s|<!--[\s\S]*?-->|<\?[\s\S]*?\?>)*/;
-  const SVG_OPEN = /^<svg(?=[\s/>])/;
+  const SVG_OPEN = /^<svg(?=[ \t\r\n/>])/;
   const SVG_USE = /(?:^|:)use$/i;
-  const XML_TAG = /<(?:!--[\s\S]*?-->|!\[CDATA\[[\s\S]*?\]\]>|\?[\s\S]*?\?>|(\/)([^\s<>"'/=!?]+)\s*>|([^\s<>"'/=!?]+)(?=\s|\/?>)(?:[^<>"']|"[^"]*"|'[^']*')*>)/y;
+  const XML_TAG = /<(?:!--[\s\S]*?-->|!\[CDATA\[[\s\S]*?\]\]>|\?[\s\S]*?\?>|(\/)([^ \t\r\n<>"'/=!?]+)[ \t\r\n]*>|([^ \t\r\n<>"'/=!?]+)(?=[ \t\r\n]|\/?>)(?:[^<>"']|"[^"]*"|'[^']*')*>)/y;
+  // Per-lexer budget (4e6 chars) of failed line-start <svg scans to avoid
+  // quadratic time; once spent, later bare SVGs in the message stay text while
+  // fenced svg blocks still preview.
+  const svgScanLeft = new WeakMap();
 
   // Find the source boundary, not a sanitized SVG. Read whole tags (including
   // quoted attributes), comments and CDATA before counting nested SVGs.
@@ -106,10 +110,14 @@
     return -1;
   }
 
-  function svgBlock(src) {
-    const end = SVG_OPEN.test(src) ? svgEnd(src) : -1;
+  function svgBlock(src, lexer) {
+    const left = svgScanLeft.get(lexer) ?? 4e6;
+    if (left <= 0 || !SVG_OPEN.test(src)) return '';
+    const end = svgEnd(src);
     const trailing = end !== -1 && /^[ \t]*(?=\n|$)/.exec(src.slice(end));
-    return trailing ? src.slice(0, end + trailing[0].length) : '';
+    if (trailing) return src.slice(0, end + trailing[0].length);
+    svgScanLeft.set(lexer, left - (end === -1 ? src.length : end));
+    return '';
   }
 
   // Only the image decoder sees SVG markup. Never inline it in the webview,
@@ -119,13 +127,14 @@
     if (!SVG_OPEN.test(svg) || svgEnd(svg, true) !== svg.length) return '';
     XML_TAG.lastIndex = 0;
     const opening = XML_TAG.exec(svg)[0];
-    if (!/\sxmlns\s*=/.test(opening.replace(/"[^"]*"|'[^']*'/g, ''))) {
+    if (!/[ \t\r\n]xmlns[ \t\r\n]*=/.test(opening.replace(/"[^"]*"|'[^']*'/g, ''))) {
       svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
     }
     let src;
     try { src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
     catch (_) { return ''; }
-    return '<button type="button" class="md-svg" aria-label="Enlarge SVG diagram"><img alt="SVG" src="' + src + '"></button>';
+    const enlarge = escapeHtml(window.OMP_TR ? window.OMP_TR('Enlarge SVG diagram') : 'Enlarge SVG diagram');
+    return '<button type="button" class="md-svg" aria-label="' + enlarge + '"><img alt="SVG" src="' + src + '"></button>';
   }
 
   window.marked.use({
@@ -133,7 +142,7 @@
       name: 'svgBlock',
       level: 'block',
       tokenizer(src) {
-        const raw = this.lexer.options.svgPreview && svgBlock(src);
+        const raw = this.lexer.options.svgPreview && svgBlock(src, this.lexer);
         if (raw) return { type: 'code', raw, text: raw, lang: 'svg' };
       },
     }],
@@ -142,17 +151,18 @@
       // that per paragraph without saying where the paragraph ends.
       paragraph(src) {
         if (!this.lexer.options.svgPreview) return false;
-        let from = 0;
-        for (const { 0: hit, index } of src.matchAll(/\n(?:<svg(?=[\s/>])|[ \t]*\n)/g)) {
-          const reached = hit === '\n<svg'
-            && this.rules.block.paragraph.exec(src.slice(from, index))?.[0].length === index - from;
-          if (!reached) return false;
-          if (svgBlock(src.slice(index + 1))) {
-            return window.marked.Tokenizer.prototype.paragraph.call(this, src.slice(0, index));
+        for (let end = 256, checked = 0; ; checked = end, end *= 2) {
+          end = src.indexOf('\n', end);
+          if (end === -1) end = src.length;
+          const text = this.rules.block.paragraph.exec(src.slice(0, end))?.[0] ?? '';
+          for (const { index } of text.slice(checked).matchAll(/\n<svg/g)) {
+            const at = checked + index;
+            if (svgBlock(src.slice(at + 1), this.lexer)) {
+              return window.marked.Tokenizer.prototype.paragraph.call(this, src.slice(0, at));
+            }
           }
-          from = index + 1;
+          if (text.length < end || end === src.length) return false;
         }
-        return false;
       },
     },
     renderer: {
@@ -199,7 +209,9 @@
                       highlighted + '</code>' +
                       '<button class="copy-btn is-floating" type="button" aria-label="Copy code" title="Copy code"></button>' +
                       '</pre>';
-        return preview ? preview + '<details><summary>SVG source</summary>' + block + '</details>' : block;
+        if (!preview) return block;
+        const source = escapeHtml(window.OMP_TR ? window.OMP_TR('SVG source') : 'SVG source');
+        return preview + '<details><summary>' + source + '</summary>' + block + '</details>';
       },
       link({ href, title, tokens, text, autolink }) {
         // Only these schemes can ever be a legitimate chat/diff/plan

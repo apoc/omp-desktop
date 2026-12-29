@@ -255,6 +255,11 @@ function mountChatView(initialProps = {}) {
     listeners,
     get ro() { return observers[0]; },
     showJump: () => !!render().children[1],
+    jump: () => {
+      const btn = render().children[1];
+      assert.ok(btn, "expected Jump to latest button to be visible");
+      btn.props.onClick();
+    },
     scrollTo: (top) => {
       scrollEl.scrollTop = top;
       tree.children[0].props.onScroll();
@@ -295,15 +300,140 @@ check("ChatView: IMG load and error on .chat-pad stick when pinned with followOu
   assert.equal(cv.showJump(), false);
 });
 
-check("ChatView: followOutput=false does not scroll on IMG load/error and unpins", () => {
+check("ChatView: followOutput=false completes explicit repin on late IMG load/error", () => {
   for (const type of ["load", "error"]) {
-    const cv = mountChatView({ followOutput: false });
+    // Initial render (repin = true).
+    const m1 = [{ kind: "assistant", _id: 1 }];
+    const cv = mountChatView({ followOutput: false, messages: m1 });
     assert.equal(cv.scrollEl.scrollTop, 600);
+    cv.scrollEl.scrollHeight = 1300;
+    cv.padEl.dispatch(type, { tagName: "IMG" });
+    assert.equal(cv.scrollEl.scrollTop, 900);
+    assert.equal(cv.showJump(), false);
+
+    // Unpin via user scroll, then send a user prompt (repin = true).
+    cv.scrollTo(100);
+    assert.equal(cv.showJump(), true);
+    const m2 = [...m1, { kind: "user", _id: 2 }];
+    cv.render({ messages: m2 });
+    assert.equal(cv.scrollEl.scrollTop, 900);
+    assert.equal(cv.showJump(), false);
+    cv.scrollEl.scrollHeight = 1500;
+    cv.padEl.dispatch(type, { tagName: "IMG" });
+    assert.equal(cv.scrollEl.scrollTop, 1100);
+    assert.equal(cv.showJump(), false);
+
+    // Unpin via user scroll, then click Jump to latest (explicit repin).
+    cv.scrollTo(100);
+    assert.equal(cv.showJump(), true);
+    cv.jump();
+    assert.equal(cv.scrollEl.scrollTop, 1100);
+    assert.equal(cv.showJump(), false);
+    cv.scrollEl.scrollHeight = 1700;
+    cv.padEl.dispatch(type, { tagName: "IMG" });
+    assert.equal(cv.scrollEl.scrollTop, 1300);
+    assert.equal(cv.showJump(), false);
+  }
+});
+
+check("ChatView: followOutput=false preserves explicit repin across same-tail updates before IMG load", () => {
+  for (const type of ["load", "error"]) {
+    // Tab switch (initial render repin), then get_messages merge keeping tail _id.
+    const cvTab = mountChatView({
+      followOutput: false,
+      messages: [{ kind: "assistant", _id: 1, ts: 5 }],
+    });
+    assert.equal(cvTab.scrollEl.scrollTop, 600);
+    cvTab.render({ messages: [{ kind: "assistant", _id: 1, ts: 5 }] });
+    cvTab.scrollEl.scrollHeight = 1300;
+    cvTab.padEl.dispatch(type, { tagName: "IMG" });
+    assert.equal(cvTab.scrollEl.scrollTop, 900);
+    assert.equal(cvTab.showJump(), false);
+
+    // Sent user prompt (explicit repin), then omp echo stamping ts on same tail _id.
+    const m0 = [{ kind: "assistant", _id: 1 }];
+    const cvEcho = mountChatView({ followOutput: false, messages: m0 });
+    cvEcho.scrollTo(100);
+    assert.equal(cvEcho.showJump(), true);
+    cvEcho.render({ messages: [...m0, { kind: "user", _id: 2 }] });
+    assert.equal(cvEcho.scrollEl.scrollTop, 600);
+    assert.equal(cvEcho.showJump(), false);
+    cvEcho.render({ messages: [...m0, { kind: "user", _id: 2, ts: 7 }] });
+    cvEcho.scrollEl.scrollHeight = 1300;
+    cvEcho.padEl.dispatch(type, { tagName: "IMG" });
+    assert.equal(cvEcho.scrollEl.scrollTop, 900);
+    assert.equal(cvEcho.showJump(), false);
+  }
+});
+
+check("ChatView: followOutput=false unpins and clears repin on same-tail streaming growth past slack", () => {
+  const cv = mountChatView({
+    followOutput: false,
+    messages: [{ kind: "assistant", _id: 1, streaming: true }],
+  });
+  assert.equal(cv.scrollEl.scrollTop, 600);
+  assert.equal(cv.showJump(), false);
+
+  // Streaming growth on the same tail _id past REPIN_SLACK_PX (24px) unpins and clears repinActiveRef.
+  cv.scrollEl.scrollHeight = 1100;
+  cv.render({ messages: [{ kind: "assistant", _id: 1, streaming: true, text: "more" }] });
+  assert.equal(cv.scrollEl.scrollTop, 600);
+  assert.equal(cv.showJump(), true);
+
+  // A later IMG load while unpinned does not scroll.
+  cv.scrollEl.scrollHeight = 1300;
+  cv.padEl.dispatch("load", { tagName: "IMG" });
+  assert.equal(cv.scrollEl.scrollTop, 600);
+  assert.equal(cv.showJump(), true);
+});
+
+check("ChatView: followOutput=false does not scroll on IMG load/error after non-repin output and unpins", () => {
+  for (const type of ["load", "error"]) {
+    const m1 = [{ kind: "assistant", _id: 1 }];
+    const cv = mountChatView({ followOutput: false, messages: m1 });
+    assert.equal(cv.scrollEl.scrollTop, 600);
+    // Subsequent assistant message clears repinActiveRef.
+    cv.render({ messages: [...m1, { kind: "assistant", _id: 2 }] });
     cv.scrollEl.scrollHeight = 1300;
     cv.padEl.dispatch(type, { tagName: "IMG" });
     assert.equal(cv.scrollEl.scrollTop, 600);
     assert.equal(cv.showJump(), true);
   }
+});
+
+check("ChatView: toggling followOutput after mount updates IMG load behavior", () => {
+  const m1 = [{ kind: "assistant", _id: 1 }];
+  const cv = mountChatView({ followOutput: true, messages: m1 });
+  assert.equal(cv.scrollEl.scrollTop, 600);
+  // Turn followOutput off with a non-repin assistant message: IMG load unpins without scrolling.
+  cv.render({ followOutput: false, messages: [...m1, { kind: "assistant", _id: 2 }] });
+  cv.scrollEl.scrollHeight = 1300;
+  cv.padEl.dispatch("load", { tagName: "IMG" });
+  assert.equal(cv.scrollEl.scrollTop, 600);
+  assert.equal(cv.showJump(), true);
+  // Turn followOutput back on, scroll down to re-pin, and verify IMG load sticks to bottom.
+  cv.render({ followOutput: true });
+  cv.scrollTo(900);
+  assert.equal(cv.showJump(), false);
+  cv.scrollEl.scrollHeight = 1600;
+  cv.padEl.dispatch("load", { tagName: "IMG" });
+  assert.equal(cv.scrollEl.scrollTop, 1200);
+  assert.equal(cv.showJump(), false);
+});
+
+check("ChatView: user scroll unpin clears explicit repin so manual re-pin does not scroll on IMG load", () => {
+  const cv = mountChatView({ followOutput: false });
+  assert.equal(cv.scrollEl.scrollTop, 600);
+  // Scroll up to unpin (clears repinActiveRef), then scroll back down manually to re-pin.
+  cv.scrollTo(100);
+  assert.equal(cv.showJump(), true);
+  cv.scrollTo(600);
+  assert.equal(cv.showJump(), false);
+  // Late IMG load with followOutput=false must not scroll and must unpin.
+  cv.scrollEl.scrollHeight = 1300;
+  cv.padEl.dispatch("load", { tagName: "IMG" });
+  assert.equal(cv.scrollEl.scrollTop, 600);
+  assert.equal(cv.showJump(), true);
 });
 
 check("ChatView: unpinned view never moves on IMG load, IMG error, or viewport resize", () => {

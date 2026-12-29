@@ -54,8 +54,9 @@ const CommentForm = ({ block, initial, onSave, onCancel }) => {
 };
 
 const AnnotablePlan = ({ text, annotations, onAnnotate }) => {
+  const locale = window.OMP_I18N.useLocale();
   const [selectedBlock, setSelectedBlock] = React.useState(null);
-  const blocks = React.useMemo(() => segmentPlan(text), [text]);
+  const blocks = React.useMemo(() => segmentPlan(text), [text, locale]);
   const { onClick: onBlockClick, onErrorCapture: onBlockError, lightbox } = _PA_useSvg();
 
   if (blocks.length === 0) return (

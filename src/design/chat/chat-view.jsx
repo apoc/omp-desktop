@@ -131,6 +131,7 @@ function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, 
   const renderedRef = React.useRef(false); // first transcript effect done
   const followRef   = React.useRef(followOutput);
   followRef.current = followOutput;
+  const repinActiveRef = React.useRef(false);
   // Mirrors pinnedRef into render so the "Jump to latest" button can show —
   // scroll position itself must not force a re-render on every wheel tick.
   const [showJump, setShowJump] = React.useState(false);
@@ -141,6 +142,7 @@ function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, 
 
   const setPinned = (val) => {
     pinnedRef.current = val;
+    if (!val) repinActiveRef.current = false;
     setShowJump(!val);
     setCollapseHorizon(val ? null : lastIdRef.current);
   };
@@ -171,6 +173,7 @@ function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, 
   const jumpToLatest = () => {
     const el = scrollRef.current;
     if (!el) return;
+    repinActiveRef.current = true;
     stickToBottom(el);
     setPinned(true);
   };
@@ -185,13 +188,17 @@ function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, 
   // remount on tab switch (app-live.jsx) doesn't reach them, and a leftover
   // unpinned state would otherwise strand the button over an empty chat.
   // The first render (that remount) also opens on the latest line. With
-  // `followOutput` off nothing else scrolls (app/scroll-pin.js afterOutput).
+  // `followOutput` off nothing else scrolls, except media that loads late
+  // after one of these (app/scroll-pin.js afterOutput).
   React.useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const repin = !renderedRef.current || _CV_shouldRepin(lastIdRef.current, messages);
+    const prevTailId = lastIdRef.current;
+    const tailId = messages[messages.length - 1]?._id ?? null;
+    const repin = !renderedRef.current || _CV_shouldRepin(prevTailId, messages);
     renderedRef.current = true;
-    lastIdRef.current = messages[messages.length - 1]?._id ?? null;
+    lastIdRef.current = tailId;
+    repinActiveRef.current = repin || (repinActiveRef.current && tailId === prevTailId);
     applyOutput(el, repin);
   }, [messages]);
 
@@ -202,9 +209,11 @@ function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, 
   // native capture `load`/`error` listeners on `.chat-pad` (not React's
   // `onLoadCapture`, so portalled ImageLightbox `<img>` events never reach it,
   // and `error` covers broken SVGs whose `onErrorCapture` opens `<details>`)
-  // route media growth through `applyOutput` without pulling the view down on
-  // user-driven expansions. `stickToBottom` and `applyOutput` touch refs and
-  // state setters only, so the first render's copies stay valid.
+  // route media growth through `applyOutput(el, repinActiveRef.current)`
+  // (completing an explicit repin even with `followOutput` off, without
+  // pulling the view down on non-repin media or user-driven expansions).
+  // `stickToBottom` and `applyOutput` touch refs and state setters only, so
+  // the first render's copies stay valid.
   React.useEffect(() => {
     const el = scrollRef.current;
     const pad = padRef.current;
@@ -214,7 +223,7 @@ function ChatView({ messages, planMode, annotations, onAnnotate, hoveredMsgIdx, 
     });
     ro.observe(el);
     const onMedia = (e) => {
-      if (e.target?.tagName === "IMG" && pinnedRef.current) applyOutput(el, false);
+      if (e.target?.tagName === "IMG" && pinnedRef.current) applyOutput(el, repinActiveRef.current);
     };
     pad.addEventListener("load", onMedia, true);
     pad.addEventListener("error", onMedia, true);
