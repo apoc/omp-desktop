@@ -324,6 +324,43 @@ check("svgBlock stays linear on repeated unclosed SVGs, prose, and rejected <svg
   assert.doesNotMatch(renderers.chat(ctx.OMP_MARKDOWN.fenceCode(nested(65), "svg")), /<img\b/);
 });
 
+check("SVG preview rejects <use> elements in bare and fenced SVGs", () => {
+  const cases = [
+    '<svg><defs><rect id="a" width="1" height="1"/></defs><use href="#a"/></svg>',
+    '<svg xmlns:xlink="http://www.w3.org/1999/xlink"><defs><rect id="a"/></defs><use xlink:href="#a"/></svg>',
+    '<svg><defs><rect id="a"/></defs><use href="#a"></use></svg>',
+    '<svg xmlns:s="http://www.w3.org/2000/svg"><defs><rect id="a"/></defs><s:use href="#a"/></svg>',
+    '<svg><defs><rect id="a"/></defs><USE href="#a"/></svg>',
+    '<svg><svg><defs><rect id="a"/></defs><use href="#a"/></svg></svg>',
+    '<svg><defs><g id="a"><rect width="1" height="1"/></g><g id="b"><use href="#a"/><use href="#a"/></g><g id="c"><use href="#b"/><use href="#b"/></g></defs><use href="#c"/></svg>',
+  ];
+  for (const svg of cases) {
+    for (const md of [svg, ctx.OMP_MARKDOWN.fenceCode(svg, "svg")]) {
+      const html = renderers.chat(md);
+      assert.match(html, /<pre class="code-block copy-host">/, md);
+      assert.doesNotMatch(html, /<img\b/, md);
+      assert.doesNotMatch(html, /<button\b[^>]*class="md-svg"/, md);
+      assert.doesNotMatch(html, /<details\b/, md);
+    }
+  }
+});
+
+check("SVG preview allows comments, CDATA, text, attributes and non-use tags containing 'use'", () => {
+  const benign = [
+    '<svg><!-- <use href="#a"/> --><rect/></svg>',
+    '<svg><![CDATA[<use href="#a"/>]]><rect/></svg>',
+    '<svg><text>use</text></svg>',
+    '<svg><g id="use" class="use"><rect/></g></svg>',
+    '<svg><user/><house/><reuse/><use-case/></svg>',
+  ];
+  for (const svg of benign) {
+    for (const md of [svg, ctx.OMP_MARKDOWN.fenceCode(svg, "svg")]) {
+      const html = renderers.chat(md);
+      assert.match(html, /<button type="button" class="md-svg"><img alt="SVG" src="data:image\/svg\+xml;charset=utf-8,/, md);
+    }
+  }
+});
+
 const FENCE = 'const a = "<b>" && b < c;\n\n\tif (x) {\n    return `${a}&amp;`;\n\t}\n// trailing  spaces  ';
 for (const [mode, render] of Object.entries(renderers)) {
   for (const lang of ["js", "", "not-a-language"]) {

@@ -81,17 +81,22 @@
     : s;
 
   const SVG_OPEN = /^<svg(?=[\s/>])/;
+  const SVG_USE = /(?:^|:)use$/i;
   const XML_TAG = /<(?:!--[\s\S]*?-->|!\[CDATA\[[\s\S]*?\]\]>|\?[\s\S]*?\?>|(\/)([^\s<>"'/=!?]+)\s*>|([^\s<>"'/=!?]+)(?=\s|\/?>)(?:[^<>"']|"[^"]*"|'[^']*')*>)/y;
 
   // Find the source boundary, not a sanitized SVG. Read whole tags (including
   // quoted attributes), comments and CDATA before counting nested SVGs.
-  function svgEnd(src) {
+  // Preview rejects <use> because nested <use> chains can hang the image decoder.
+  function svgEnd(src, rejectUse = false) {
     let depth = 0;
     for (let at = 0; at !== -1; at = src.indexOf('<', XML_TAG.lastIndex)) {
       XML_TAG.lastIndex = at;
       const tag = XML_TAG.exec(src);
       if (!tag) break;
-      if ((tag[2] ?? tag[3]) !== 'svg') continue;
+      const name = tag[2] ?? tag[3];
+      if (!name) continue;
+      if (rejectUse && SVG_USE.test(name)) return -1;
+      if (name !== 'svg') continue;
       if (tag[1]) depth--;
       else if (!tag[0].endsWith('/>')) depth++;
       if (depth === 0) return XML_TAG.lastIndex;
@@ -110,7 +115,7 @@
   // or make the data URL a navigation target.
   function svgPreview(code) {
     let svg = code.trim();
-    if (!SVG_OPEN.test(svg) || svgEnd(svg) !== svg.length) return '';
+    if (!SVG_OPEN.test(svg) || svgEnd(svg, true) !== svg.length) return '';
     XML_TAG.lastIndex = 0;
     const opening = XML_TAG.exec(svg)[0];
     if (!/\sxmlns\s*=/.test(opening.replace(/"[^"]*"|'[^']*'/g, ''))) {
