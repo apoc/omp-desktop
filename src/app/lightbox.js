@@ -13,18 +13,34 @@
   const MAX_UPSCALE = 2;
 
   // Rect the image is shown at: its natural aspect, as large as the padded
-  // viewport allows (capped at MAX_UPSCALE), centred. `null` while the
+  // viewport allows (only raster images need a cap), centred. `null` while the
   // natural size is unknown (image not decoded yet).
-  function fitRect(naturalW, naturalH, viewW, viewH) {
+  function fitRect(naturalW, naturalH, viewW, viewH, vector = false) {
     if (!(naturalW > 0 && naturalH > 0)) return null;
     const boxW = Math.max(viewW - 2 * PAD_X, 1);
     const boxH = Math.max(viewH - 2 * PAD_Y, 1);
-    const scale = Math.min(boxW / naturalW, boxH / naturalH, MAX_UPSCALE);
+    const scale = Math.min(boxW / naturalW, boxH / naturalH, vector ? Infinity : MAX_UPSCALE);
     const width = Math.round(naturalW * scale);
     const height = Math.round(naturalH * scale);
     return {
       left: Math.round((viewW - width) / 2),
       top: Math.round((viewH - height) / 2),
+      width,
+      height,
+    };
+  }
+
+  // Painted sub-rect of `box` under `object-fit: contain` for an image of
+  // aspect `aspectW / aspectH`, centred inside `box`. Falls back to `box`
+  // unchanged when `box` or the aspect has a non-positive dimension.
+  function containRect(box, aspectW, aspectH) {
+    if (!(box.width > 0 && box.height > 0 && aspectW > 0 && aspectH > 0)) return box;
+    const scale = Math.min(box.width / aspectW, box.height / aspectH);
+    const width = aspectW * scale;
+    const height = aspectH * scale;
+    return {
+      left: box.left + (box.width - width) / 2,
+      top: box.top + (box.height - height) / 2,
       width,
       height,
     };
@@ -47,5 +63,5 @@
     return (((index + delta) % count) + count) % count;
   }
 
-  window.OMP_LIGHTBOX = { fitRect, flipTransform, stepIndex };
+  window.OMP_LIGHTBOX = { fitRect, containRect, flipTransform, stepIndex };
 })();

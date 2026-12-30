@@ -1,19 +1,20 @@
 /* ═════════════════════════════════════════════════════════════════════
    chat/image-lightbox.jsx — enlarged view of a message's attached images
-   (issue #25). Opens with a FLIP "pop out" from the clicked thumbnail and
-   shrinks back into the current one on close.
+   (issue #25) and markdown SVG diagrams. Opens with a FLIP "pop out" from
+   the clicked thumbnail and shrinks back into the current one on close.
 
-   Props: { images, index, onIndex, onClose, thumbFor }
-     images   — image src strings (data URLs) of one message
-     index    — image shown; onIndex(i) switches it
+   Props: { images, index, onIndex, onClose, thumbFor, label }
+     images   — image src strings (data URLs) of one message or diagram
+     index    — image shown; onIndex(i) switches it (optional for single)
      onClose  — called once the close animation has finished
      thumbFor — i → the thumbnail element to fly from / back into
+     label    — optional dialog name and alt text (default "Attached image")
 
    Also ImageThumbs (a message's thumbnail strip, opening the viewer) and
    useModalLayer (the modal behaviour it shares with chat/file-preview.jsx).
    ═════════════════════════════════════════════════════════════════════ */
 const { Icon: _LB_Icon } = window;
-const { fitRect: _LB_fitRect, flipTransform: _LB_flipTransform, stepIndex: _LB_stepIndex } = window.OMP_LIGHTBOX;
+const { fitRect: _LB_fitRect, containRect: _LB_containRect, flipTransform: _LB_flipTransform, stepIndex: _LB_stepIndex } = window.OMP_LIGHTBOX;
 const { toDataUrl: _LB_toDataUrl } = window.OMP_IMAGES;
 
 const _LB_EASE = "cubic-bezier(0.22, 1, 0.36, 1)"; // --ease-out
@@ -26,6 +27,10 @@ function _LB_reducedMotion() {
 
 function _LB_viewport() {
   return { w: window.innerWidth, h: window.innerHeight };
+}
+
+function _LB_thumbTransform(thumb, rect) {
+  return _LB_flipTransform(_LB_containRect(thumb.getBoundingClientRect(), rect.width, rect.height), rect);
 }
 
 // Modal: the app behind (#root — a modal renders in a portal on <body>) is
@@ -47,7 +52,7 @@ function useModalLayer(scrimRef) {
   }, [scrimRef]);
 }
 
-function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
+function ImageLightbox({ images, index, onIndex, onClose, thumbFor, label }) {
   const count = images.length;
   const [view, setView] = React.useState(_LB_viewport);
   // Natural size of images[index]; tagged with its index so a stale size
@@ -63,7 +68,8 @@ function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
   const [navigated, setNavigated] = React.useState(false);
 
   const size = natural?.index === index ? natural : null;
-  const rect = size ? _LB_fitRect(size.w, size.h, view.w, view.h) : null;
+  const vector = images[index].startsWith("data:image/svg+xml");
+  const rect = size ? _LB_fitRect(size.w, size.h, view.w, view.h, vector) : null;
   const rectRef = React.useRef(rect);
   rectRef.current = rect;
 
@@ -84,7 +90,7 @@ function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
     const thumb = thumbFor(index);
     if (!thumb || _LB_reducedMotion()) return;
     imgRef.current.animate(
-      [{ transform: _LB_flipTransform(thumb.getBoundingClientRect(), rect) }, { transform: "none" }],
+      [{ transform: _LB_thumbTransform(thumb, rect) }, { transform: "none" }],
       { duration: _LB_OPEN_MS, easing: _LB_EASE },
     );
   });
@@ -103,7 +109,7 @@ function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
     const start = getComputedStyle(img).transform;
     img.getAnimations().forEach((a) => a.cancel());
     const anim = img.animate(
-      [{ transform: start }, { transform: _LB_flipTransform(thumb.getBoundingClientRect(), rect) }],
+      [{ transform: start }, { transform: _LB_thumbTransform(thumb, rect) }],
       { duration: _LB_CLOSE_MS, easing: _LB_EASE, fill: "forwards" },
     );
     anim.onfinish = onClose;
@@ -151,16 +157,16 @@ function ImageLightbox({ images, index, onIndex, onClose, thumbFor }) {
       className={`lightbox${closing ? " is-closing" : ""}`}
       role="dialog"
       aria-modal="true"
-      aria-label={OMP_TR("Attached image")}
+      aria-label={label || OMP_TR("Attached image")}
       tabIndex={-1}
       onClick={close}
     >
       <img
         key={index}
         ref={imgRef}
-        className={`lightbox-img${navigated ? " is-swap" : ""}`}
+        className={`lightbox-img${navigated ? " is-swap" : ""}${vector ? " is-vector" : ""}`}
         src={images[index]}
-        alt={`attached image ${index + 1} of ${count}`}
+        alt={label || `attached image ${index + 1} of ${count}`}
         style={imgStyle}
         onLoad={(e) => readNatural(e.currentTarget)}
       />

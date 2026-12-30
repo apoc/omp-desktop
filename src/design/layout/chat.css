@@ -343,8 +343,9 @@
 /* Floating: top-right of its block. In-flow ones sit in a header row.
    Every copy button shows while its block is hovered (or it has focus,
    or is flashing its result). Plan blocks ignore the pointer
-   (overlays.css), so they reveal it on the block's own hover and hand the
-   button the pointer back. A block still streaming has no button. */
+   (overlays.css), so they reveal the copy button on the block's own hover
+   and hand the pointer back to copy buttons, SVG previews and disclosure
+   summaries. A block still streaming has no button. */
 .copy-host { position: relative; }
 .copy-btn.is-floating { position: absolute; top: 6px; right: 14px; z-index: 1; }
 .copy-btn.ass-copy { margin-left: auto; }
@@ -355,7 +356,7 @@
 .copy-btn:focus-visible,
 .copy-btn.is-copied,
 .copy-btn.is-failed { opacity: 1; }
-.plan-block-body .copy-btn { pointer-events: auto; }
+.plan-block-body :is(.copy-btn, .md-svg, summary) { pointer-events: auto; }
 .md-streaming .copy-btn { display: none; }
 
 
