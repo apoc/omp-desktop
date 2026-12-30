@@ -82,9 +82,12 @@
   // Preview data is shared by the draft and its reachable text snapshots.
   function pruneDropped(draft) {
     let dropped = draft.dropped;
+    const undo = draft.edits?.undo;
+    const redo = draft.edits?.redo;
     for (const token in draft.dropped) {
       if (occurrences(draft.text, token).length ||
-          draft.edits.undo.some(({ text }) => occurrences(text, token).length)) continue;
+          undo?.some(({ text }) => occurrences(text, token).length) ||
+          redo?.some(({ text }) => occurrences(text, token).length)) continue;
       if (dropped === draft.dropped) dropped = { ...dropped };
       delete dropped[token];
     }

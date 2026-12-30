@@ -198,7 +198,8 @@ function composerHarness({ dropAction, imageLimit } = {}) {
     useMemo: fn => { cursor++; return fn(); },
     useCallback: fn => { cursor++; return fn; },
   };
-  const ctx = { window, React, OMP_TR: s => s, requestAnimationFrame: fn => frames.push(fn) };
+  const document = { activeElement: textarea };
+  const ctx = { window, document, React, OMP_TR: s => s, requestAnimationFrame: fn => frames.push(fn) };
   for (const [, name] of code.matchAll(/React\.createElement\(([A-Z]\w*)/g)) if (!(name in ctx)) ctx[name] = name;
   runInNewContext(`${code}\nwindow.Composer = Composer;`, ctx);
   const find = (node, pred) => {
@@ -223,7 +224,7 @@ function composerHarness({ dropAction, imageLimit } = {}) {
   };
   return {
     render, previews, sent, frames,
-    textarea,
+    textarea, document,
     removeChip: (id, token) => find(render(id).tree, n => n.type === "DropChips").props.onRemove(token),
     dictate: (id, target, text) => {
       const items = [{ sessionId: target, captureId: target, text }];
@@ -239,11 +240,11 @@ function composerHarness({ dropAction, imageLimit } = {}) {
       return render(sessionId).text;
     },
     drop: payload => onDrop(payload),
-    type: (sessionId, value, timeStamp, inputType = "insertText", start = value.length) => {
+    type: (sessionId, value, timeStamp, inputType = "insertText", start = value.length, end = value.length) => {
       const field = find(render(sessionId).tree, n => n.type === "textarea").props;
       if (timeStamp !== undefined) textarea.beforeinput({ inputType });
       textarea.value = value;
-      textarea.setSelectionRange(start, value.length);
+      textarea.setSelectionRange(start, end);
       field.onChange({ target: textarea, timeStamp, nativeEvent: { inputType } });
       field.onSelect({ target: textarea });
     },
@@ -335,6 +336,97 @@ await check("composer: canceling an IME composition preserves undo and redo", ()
   assert.equal(h.key("a", "y", ctrl), "abc");
   assert.equal(h.key("a", "z", ctrl), "ab");
   assert.equal(h.key("a", "z", ctrl), "", "no empty undo step");
+});
+
+await check("composer: continuous backward and forward deletions group into one undo step", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "abcd");
+  h.type("a", "abc", 0, "deleteContentBackward", 3, 3);
+  h.type("a", "ab", 50, "deleteContentBackward", 2, 2);
+  assert.equal(h.key("a", "z", ctrl), "abcd");
+
+  h.textarea.setSelectionRange(1, 1);
+  h.type("a", "acd", 100, "deleteContentForward", 1, 1);
+  h.type("a", "ad", 150, "deleteContentForward", 1, 1);
+  assert.equal(h.key("a", "z", ctrl), "abcd");
+});
+
+await check("composer: mid-text typing groups at consecutive carets and splits on caret jump", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "abc");
+  h.textarea.setSelectionRange(1, 1);
+  h.type("a", "aXbc", 0, "insertText", 2, 2);
+  h.type("a", "aXYbc", 50, "insertText", 3, 3);
+  h.textarea.setSelectionRange(5, 5);
+  h.type("a", "aXYbcZ", 100, "insertText", 6, 6);
+  assert.equal(h.key("a", "z", ctrl), "aXYbc", "caret jump without select splits the group");
+  assert.equal(h.key("a", "z", ctrl), "abc", "consecutive mid-text inserts stay grouped");
+});
+
+await check("composer: WebKit IME commit over a selection undoes as one step restoring text and selection", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "abc");
+  h.textarea.setSelectionRange(1, 2);
+  h.composition("a", "Start");
+  h.type("a", "axc", 0, "insertCompositionText", 2, 2);
+  h.type("a", "ac", 50, "deleteCompositionText", 1, 1);
+  h.type("a", "aYc", 51, "insertFromComposition", 2, 2);
+  h.composition("a", "End");
+  assert.equal(h.key("a", "z", ctrl), "abc");
+  assert.deepEqual([h.textarea.selectionStart, h.textarea.selectionEnd], [1, 2]);
+  assert.equal(h.key("a", "z", ctrl), "");
+});
+
+await check("composer: preedit-less IME commit after a composition undoes as its own step", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.composition("a", "Start");
+  h.type("a", "ni", 0, "insertCompositionText", 2, 2);
+  h.type("a", "", 10, "deleteCompositionText", 0, 0);
+  h.type("a", "你", 11, "insertFromComposition", 1, 1);
+  h.composition("a", "End");
+  h.select("a", 0);
+  h.select("a", 1);
+  h.type("a", "你……", 60000, "insertFromComposition", 3, 3);
+  h.composition("a", "End");
+  assert.equal(h.key("a", "z", ctrl), "你");
+  assert.equal(h.key("a", "z", ctrl), "");
+});
+
+await check("composer: non-Latin Ctrl+Z and Ctrl+Y use physical key codes while ASCII layouts keep e.key", () => {
+  const h = composerHarness();
+  h.type("a", "first");
+  h.type("a", "second");
+  assert.equal(h.key("a", "я", { ctrlKey: true, code: "KeyZ" }), "first");
+  assert.equal(h.key("a", "н", { ctrlKey: true, code: "KeyY" }), "second");
+  assert.equal(h.key("a", "z", { ctrlKey: true, code: "KeyY" }), "first", "ASCII e.key wins on QWERTZ");
+});
+
+await check("composer: switching between tabs with identical text resets selection only when focused", () => {
+  const h = composerHarness();
+  const selection = () => [h.textarea.selectionStart, h.textarea.selectionEnd];
+  h.type("a", "same");
+  h.type("b", "same");
+  h.render("a");
+  h.textarea.setSelectionRange(1, 3);
+  h.document.activeElement = h.textarea;
+  h.render("b");
+  assert.deepEqual(selection(), [4, 4], "focused composer resets leftover selection to end");
+
+  let calls = 0;
+  const origSetSelectionRange = h.textarea.setSelectionRange.bind(h.textarea);
+  h.textarea.setSelectionRange = (...args) => { calls++; origSetSelectionRange(...args); };
+  h.render("a");
+  assert.equal(calls, 0, "focused composer skips setSelectionRange when caret is already at end");
+
+  origSetSelectionRange(1, 3);
+  h.document.activeElement = {};
+  h.render("b");
+  assert.equal(calls, 0, "unfocused composer does not call setSelectionRange on tab switch");
+  assert.deepEqual(selection(), [1, 3]);
 });
 
 await check("composer: a paste that binds a literal placeholder is undoable and clears redo", () => {

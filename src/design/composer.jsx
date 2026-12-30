@@ -147,6 +147,7 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   // and misses programmatic edits (e.g. collapsed pastes).
   const beforeEdit = React.useRef(null);
   const composition = React.useRef(null);
+  const prevSessionIdRef = React.useRef(sessionId);
   const moveHistory = (redo) => {
     const selection = selectionOf(taRef.current);
     changeDraft(sessionId, d => window.OMP_SESSION_UI.stepEdit(d, redo, selection));
@@ -169,14 +170,20 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
   React.useLayoutEffect(() => {
     const ta = taRef.current;
     const selection = draft.edits?.selection;
+    const sessionChanged = prevSessionIdRef.current !== sessionId;
+    prevSessionIdRef.current = sessionId;
     if (selection) {
       ta.setSelectionRange(...selection);
       // A history step requests one restore, not a selection to replay on tab return.
       changeDraft(sessionId, d => d.edits?.selection === selection
         ? { ...d, edits: { ...d.edits, selection: null } }
         : d);
+    } else if (sessionChanged
+        && (ta.selectionStart !== ta.value.length || ta.selectionEnd !== ta.value.length)
+        && (typeof document === "undefined" || document.activeElement === ta)) {
+      ta.setSelectionRange(ta.value.length, ta.value.length);
     }
-    setCaret(ta.selectionStart);
+    setCaret(selection ? ta.selectionStart : sessionChanged ? ta.value.length : ta.selectionStart);
   }, [sessionId, draft.edits?.selection]);
 
   const mentionRange = React.useMemo(() => parseMentionQuery(text, caret), [text, caret]);
@@ -623,7 +630,10 @@ function Composer({ sessionId, sessionIds, onSend, onPick, planMode, onTogglePla
 
   const onKey = (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.nativeEvent?.isComposing) {
-      const key = e.key.toLowerCase();
+      // Mirrors OMP_KEYMAP.chordFromEvent's non-ASCII e.code recovery (and covers macOS Cmd+non-ASCII).
+      const key = e.key.length === 1 && e.key.charCodeAt(0) > 127
+        ? (e.code === "KeyZ" ? "z" : e.code === "KeyY" ? "y" : "")
+        : e.key.toLowerCase();
       if (key === "z" || (key === "y" && e.ctrlKey && !e.shiftKey)) {
         e.preventDefault();
         moveHistory(e.shiftKey || key === "y");

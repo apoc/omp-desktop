@@ -191,6 +191,26 @@ check("withPreview fills the entry once; a removed entry stays removed", () => {
   assert.equal(F.withPreview(dropped, "@/a/x.png", { kind: "tooLarge", thumb: null }).dropped["@/a/x.png"].kind, "tooLarge");
 });
 
+check("pruneDropped: keeps tokens in text, undo, or redo; handles missing/null edits; preserves reference when unchanged", () => {
+  const dropped = { "@/a": row("/a"), "@/b": row("/b"), "@/c": row("/c"), "@/d": row("/d") };
+  const draft = {
+    ...idle,
+    text: "now @/a",
+    dropped,
+    edits: { undo: [{ text: "was @/b" }], redo: [{ text: "later @/c" }] },
+  };
+  const pruned = F.pruneDropped(draft);
+  assert.deepEqual(Object.keys(pruned.dropped), ["@/a", "@/b", "@/c"], "keeps tokens in text, undo, and redo; drops unreachable @/d");
+  assert.equal(F.pruneDropped(pruned), pruned, "identical draft reference when nothing is pruned");
+
+  const noEdits = { ...idle, text: "see @/a", dropped: { "@/a": row("/a"), "@/d": row("/d") } };
+  assert.deepEqual(Object.keys(F.pruneDropped(noEdits).dropped), ["@/a"], "handles undefined edits");
+  const nullEdits = { ...noEdits, edits: null };
+  assert.deepEqual(Object.keys(F.pruneDropped(nullEdits).dropped), ["@/a"], "handles null edits");
+  const unchangedNullEdits = { ...idle, text: "see @/a", dropped: { "@/a": row("/a") }, edits: null };
+  assert.equal(F.pruneDropped(unchangedNullEdits), unchangedNullEdits, "unchanged reference with null edits");
+});
+
 check("routeDrop: images go out to attach in drop order, every other kind is mentioned with its preview", () => {
   const items = F.planDrop(["/a/x.png", "/n.txt", "/b/y.jpg", "/big.png", "/dir", "/gone"], 0).items;
   const img = data => ({ type: "image", mimeType: "image/png", data });

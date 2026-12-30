@@ -168,8 +168,9 @@
     };
     // Undo/redo themselves transfer snapshots, so only a new edit can
     // discard the last text that referred to a dropped file.
-    if (pending || redo?.length || (join ? draft.text.includes("@") : undo.length === 100)) {
-      return window.OMP_FILE_DROP.pruneDropped(edited);
+    if (Object.keys(edited.dropped).length > 0 &&
+        (pending || redo?.length || (join ? draft.text.includes("@") : undo.length === 100))) {
+      return window.OMP_FILE_DROP?.pruneDropped(edited) ?? edited;
     }
     return edited;
   }
