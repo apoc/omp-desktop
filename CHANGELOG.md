@@ -6,16 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Fixed
-
-- Undo restores removed dropped-file chips and the selection before a file drop or dictation. Switching tabs no longer reselects text from a previous undo.
-- Moving the cursor starts a new undo step for subsequent typing. Removed file previews are released once they can no longer be restored.
-- Undo and redo treat each confirmed IME composition as a single edit. Canceling a composition leaves draft history unchanged.
-- Undo tracks collapsed pastes even if the visible text stays the same. The queue’s edit button clarifies that undo changes only the draft; it does not restore the queue entry.
-
 ### Added
 
-- Each message draft has its own undo (Ctrl+Z or Cmd+Z) and redo (Ctrl+Shift+Z, Cmd+Shift+Z or Ctrl+Y) history, including collapsed pastes. Sending a message clears that draft’s history.
+- Chat now shows SVG diagrams directly, whether written as standalone SVG or in an `svg` code block. Click a diagram to enlarge it, or expand **SVG source** to read and copy its source. SVGs containing `<use>` are shown as source code blocks instead of a preview.
+- Each message draft has its own undo (Ctrl+Z or Cmd+Z) and redo (Ctrl+Shift+Z, Cmd+Shift+Z or Ctrl+Y) history, including collapsed pastes, dropped-file chips, and IME compositions. Sending a message clears that draft’s history.
+
+### Fixed
+
+- Late-loading images and SVG diagrams now keep a pinned chat at the bottom instead of stopping short of the latest line.
 
 ## [0.17.0] - 2026-12-18
 

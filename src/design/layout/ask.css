@@ -331,6 +331,9 @@
   scrollbar-color: var(--line-bright) transparent;
 }
 .ask-row-preview .md-content .code-block { margin: 0; }
+.ask-row-preview .md-content .md-svg img { max-height: 160px; }
+.ask-row-preview .md-content .md-svg + details:last-child { margin-bottom: 0; }
+.ask-row-preview .md-content .md-svg:focus-visible { outline-offset: -2px; }
 
 .ask-dialog-foot {
   display: flex;

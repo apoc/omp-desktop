@@ -79,7 +79,92 @@
         return v.length <= 2 ? v : ref;
       })
     : s;
+
+  const XML_PROLOG = /^(?:\s|<!--[\s\S]*?-->|<\?[\s\S]*?\?>)*/;
+  const SVG_OPEN = /^<svg(?=[ \t\r\n/>])/;
+  const SVG_USE = /(?:^|:)use$/i;
+  const XML_TAG = /<(?:!--[\s\S]*?-->|!\[CDATA\[[\s\S]*?\]\]>|\?[\s\S]*?\?>|(\/)([^ \t\r\n<>"'/=!?]+)[ \t\r\n]*>|([^ \t\r\n<>"'/=!?]+)(?=[ \t\r\n]|\/?>)(?:[^<>"']|"[^"]*"|'[^']*')*>)/y;
+  // Per-lexer budget (4e6 chars) of failed line-start <svg scans to avoid
+  // quadratic time; once spent, later bare SVGs in the message stay text while
+  // fenced svg blocks still preview.
+  const svgScanLeft = new WeakMap();
+
+  // Find the source boundary, not a sanitized SVG. Read whole tags (including
+  // quoted attributes), comments and CDATA before counting nested SVGs.
+  // Preview rejects <use> because nested <use> chains can hang the image decoder.
+  function svgEnd(src, rejectUse = false) {
+    let depth = 0;
+    for (let at = 0; at !== -1; at = src.indexOf('<', XML_TAG.lastIndex)) {
+      XML_TAG.lastIndex = at;
+      const tag = XML_TAG.exec(src);
+      if (!tag) break;
+      const name = tag[2] ?? tag[3];
+      if (!name) continue;
+      if (rejectUse && SVG_USE.test(name)) return -1;
+      if (name !== 'svg') continue;
+      if (tag[1]) depth--;
+      else if (!tag[0].endsWith('/>')) depth++;
+      if (depth === 0) return XML_TAG.lastIndex;
+      if (depth > 64) return -1;
+    }
+    return -1;
+  }
+
+  function svgBlock(src, lexer) {
+    const left = svgScanLeft.get(lexer) ?? 4e6;
+    if (left <= 0 || !SVG_OPEN.test(src)) return '';
+    const end = svgEnd(src);
+    const trailing = end !== -1 && /^[ \t]*(?=\n|$)/.exec(src.slice(end));
+    if (trailing) return src.slice(0, end + trailing[0].length);
+    svgScanLeft.set(lexer, left - (end === -1 ? src.length : end));
+    return '';
+  }
+
+  // Only the image decoder sees SVG markup. Never inline it in the webview,
+  // or make the data URL a navigation target.
+  function svgPreview(code) {
+    let svg = code.slice(XML_PROLOG.exec(code)[0].length).trimEnd();
+    if (!SVG_OPEN.test(svg) || svgEnd(svg, true) !== svg.length) return '';
+    XML_TAG.lastIndex = 0;
+    const opening = XML_TAG.exec(svg)[0];
+    if (!/[ \t\r\n]xmlns[ \t\r\n]*=/.test(opening.replace(/"[^"]*"|'[^']*'/g, ''))) {
+      svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    }
+    let src;
+    try { src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
+    catch (_) { return ''; }
+    const enlarge = escapeHtml(window.OMP_TR ? window.OMP_TR('Enlarge SVG diagram') : 'Enlarge SVG diagram');
+    return '<button type="button" class="md-svg" aria-label="' + enlarge + '"><img alt="SVG" src="' + src + '"></button>';
+  }
+
   window.marked.use({
+    extensions: [{
+      name: 'svgBlock',
+      level: 'block',
+      tokenizer(src) {
+        const raw = this.lexer.options.svgPreview && svgBlock(src, this.lexer);
+        if (raw) return { type: 'code', raw, text: raw, lang: 'svg' };
+      },
+    }],
+    tokenizer: {
+      // End a paragraph at an SVG block. Not an extension `start`: marked calls
+      // that per paragraph without saying where the paragraph ends.
+      paragraph(src) {
+        if (!this.lexer.options.svgPreview) return false;
+        for (let end = 256, checked = 0; ; checked = end, end *= 2) {
+          end = src.indexOf('\n', end);
+          if (end === -1) end = src.length;
+          const text = this.rules.block.paragraph.exec(src.slice(0, end))?.[0] ?? '';
+          for (const { index } of text.slice(checked).matchAll(/\n<svg/g)) {
+            const at = checked + index;
+            if (svgBlock(src.slice(at + 1), this.lexer)) {
+              return window.marked.Tokenizer.prototype.paragraph.call(this, src.slice(0, at));
+            }
+          }
+          if (text.length < end || end === src.length) return false;
+        }
+      },
+    },
     renderer: {
       // One renderer for both token kinds: a block (`<div>…`, a comment, a
       // `<script>` element on its own lines) and an inline tag inside a
@@ -104,9 +189,11 @@
       code({ text, lang }) {
         const code     = text ?? '';
         const language = (lang ?? '').split(/\s/)[0];
+        const preview = this.options.svgPreview && language.toLowerCase() === 'svg'
+          ? svgPreview(code) : '';
         let highlighted;
         try {
-          highlighted = language && hljs.getLanguage(language)
+          highlighted = preview ? escapeHtml(code) : language && hljs.getLanguage(language)
             ? hljs.highlight(code, { language }).value
             : hljs.highlightAuto(code).value;
         } catch (_) {
@@ -118,10 +205,13 @@
         // onClick (copyCodeBlockClick, ui/copy-button.jsx) copies the
         // sibling <code>'s textContent; its icon and label are CSS, so the
         // button adds no text to a manual selection.
-        return '<pre class="code-block copy-host"><code class="hljs' + cls + '">' +
-               highlighted + '</code>' +
-               '<button class="copy-btn is-floating" type="button" aria-label="Copy code" title="Copy code"></button>' +
-               '</pre>';
+        const block = '<pre class="code-block copy-host"><code class="hljs' + cls + '">' +
+                      highlighted + '</code>' +
+                      '<button class="copy-btn is-floating" type="button" aria-label="Copy code" title="Copy code"></button>' +
+                      '</pre>';
+        if (!preview) return block;
+        const source = escapeHtml(window.OMP_TR ? window.OMP_TR('SVG source') : 'SVG source');
+        return preview + '<details><summary>' + source + '</summary>' + block + '</details>';
       },
       link({ href, title, tokens, text, autolink }) {
         // Only these schemes can ever be a legitimate chat/diff/plan
