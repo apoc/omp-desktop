@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Chat now shows SVG diagrams directly, whether written as standalone SVG or in an `svg` code block. Click a diagram to enlarge it, or expand **SVG source** to read and copy its source. SVGs containing `<use>` are shown as source code blocks instead of a preview.
+- Each message draft has its own undo (Ctrl+Z or Cmd+Z) and redo (Ctrl+Shift+Z, Cmd+Shift+Z or Ctrl+Y) history, including collapsed pastes, dropped-file chips, and IME compositions. Sending a message clears that draft’s history.
 
 ### Fixed
 

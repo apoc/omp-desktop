@@ -169,6 +169,13 @@ function composerHarness({ dropAction, imageLimit } = {}) {
   const slots = [];
   let cursor = 0;
   let effects = [];
+  let layouts = [];
+  const textarea = {
+    value: "", selectionStart: 0, selectionEnd: 0,
+    addEventListener(type, fn) { this[type] = fn; },
+    removeEventListener(type) { delete this[type]; },
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+  };
   const React = {
     Fragment: "fragment",
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
@@ -179,11 +186,20 @@ function composerHarness({ dropAction, imageLimit } = {}) {
     },
     useRef: init => { const i = cursor++; if (!(i in slots)) slots[i] = { current: init }; return slots[i]; },
     useEffect: (fn, deps) => { effects.push({ fn, deps }); },
-    useLayoutEffect: () => {},
+    useLayoutEffect: (fn, deps) => {
+      const i = cursor++;
+      const prev = slots[i];
+      if (prev && deps.every((dep, j) => Object.is(dep, prev.deps[j]))) return;
+      layouts.push(() => {
+        prev?.cleanup?.();
+        slots[i] = { deps, cleanup: fn() };
+      });
+    },
     useMemo: fn => { cursor++; return fn(); },
     useCallback: fn => { cursor++; return fn; },
   };
-  const ctx = { window, React, OMP_TR: s => s, requestAnimationFrame: fn => frames.push(fn) };
+  const document = { activeElement: textarea };
+  const ctx = { window, document, React, OMP_TR: s => s, requestAnimationFrame: fn => frames.push(fn) };
   for (const [, name] of code.matchAll(/React\.createElement\(([A-Z]\w*)/g)) if (!(name in ctx)) ctx[name] = name;
   runInNewContext(`${code}\nwindow.Composer = Composer;`, ctx);
   const find = (node, pred) => {
@@ -192,20 +208,56 @@ function composerHarness({ dropAction, imageLimit } = {}) {
     return pred(node) ? node : find(node.children, pred);
   };
   let sessionIds = ["a", "b"];
-  const render = sessionId => {
+  const render = (sessionId, props) => {
     cursor = 0;
     effects = [];
-    const tree = window.Composer({ sessionId, sessionIds, queue: { steering: [], followUp: [] }, queueSending: [], dictation: {}, dropAction, imageLimit, onSend: (text, images) => sent.push({ text, images }) });
-    return { tree, text: find(tree, n => n.type === "textarea").props.value, chips: find(tree, n => n.type === "DropChips").props.rows };
+    layouts = [];
+    const tree = window.Composer({ sessionId, sessionIds, queue: { steering: [], followUp: [] }, queueSending: [], dictation: {}, dropAction, imageLimit, onSend: (text, images) => sent.push({ text, images }), ...props });
+    const field = find(tree, n => n.type === "textarea").props;
+    field.ref.current = textarea;
+    if (textarea.value !== field.value) {
+      textarea.value = field.value;
+      textarea.setSelectionRange(field.value.length, field.value.length);
+    }
+    for (const layout of layouts) layout();
+    return { tree, text: field.value, chips: find(tree, n => n.type === "DropChips").props.rows };
   };
   return {
     render, previews, sent, frames,
+    textarea, document,
+    removeChip: (id, token) => find(render(id).tree, n => n.type === "DropChips").props.onRemove(token),
+    dictate: (id, target, text) => {
+      const items = [{ sessionId: target, captureId: target, text }];
+      render(id, { dictationCompleted: items, onAckDictation() {} });
+      effects.find(({ deps }) => deps?.includes(items)).fn();
+    },
+    key: (sessionId, key, modifiers) => {
+      let prevented = false;
+      find(render(sessionId).tree, n => n.type === "textarea").props.onKeyDown({
+        key, ...modifiers, preventDefault() { prevented = true; },
+      });
+      assert.ok(prevented);
+      return render(sessionId).text;
+    },
     drop: payload => onDrop(payload),
-    type: (sessionId, value) => find(render(sessionId).tree, n => n.type === "textarea").props.onChange({ target: { value, selectionStart: value.length } }),
-    paste: (sessionId, names) => {
+    type: (sessionId, value, timeStamp, inputType = "insertText", start = value.length, end = value.length) => {
+      const field = find(render(sessionId).tree, n => n.type === "textarea").props;
+      if (timeStamp !== undefined) textarea.beforeinput({ inputType });
+      textarea.value = value;
+      textarea.setSelectionRange(start, end);
+      field.onChange({ target: textarea, timeStamp, nativeEvent: { inputType } });
+      field.onSelect({ target: textarea });
+    },
+    composition: (id, phase) => find(render(id).tree, n => n.type === "textarea").props[`onComposition${phase}`](),
+    select: (id, offset) => {
+      const field = find(render(id).tree, n => n.type === "textarea").props;
+      textarea.setSelectionRange(offset, offset);
+      field.onSelect({ target: textarea });
+    },
+    paste: (sessionId, names, text = "") => {
       const files = names.map(name => ({ name, type: "image/png" }));
       find(render(sessionId).tree, n => n.type === "textarea").props.onPaste({
-        clipboardData: { items: files.map(f => ({ kind: "file", type: f.type, getAsFile: () => f })), files, types: ["Files"], getData: () => "" },
+        clipboardData: { items: files.map(f => ({ kind: "file", type: f.type, getAsFile: () => f })), files, types: ["Files"], getData: () => text },
         preventDefault() {},
       });
     },
@@ -219,6 +271,255 @@ function composerHarness({ dropAction, imageLimit } = {}) {
     drafts: () => slots[0],
   };
 }
+
+await check("composer: undo and redo are per tab and stop at a send or divergent edit", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "first");
+  h.type("b", "other");
+  h.render("a");
+  h.drop({ paths: ["/x.png"], skipped: 0 });
+  const dropped = h.render("a").text;
+  assert.equal(h.key("a", "z", ctrl), "first");
+  assert.equal(h.key("b", "z", { metaKey: true }), "");
+  assert.equal(h.key("a", "y", ctrl), dropped);
+  assert.equal(h.key("b", "Z", { metaKey: true, shiftKey: true }), "other");
+  assert.equal(h.key("a", "z", ctrl), "first");
+  h.type("a", "new");
+  assert.equal(h.key("a", "Z", { ...ctrl, shiftKey: true }), "new");
+  h.send("a");
+  assert.equal(h.key("a", "z", ctrl), "");
+});
+
+await check("composer: moving the caret away and back starts a new typing group", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "a", 0);
+  h.type("a", "ab", 50);
+  h.select("a", 0);
+  h.select("a", 2);
+  h.type("a", "abc", 100);
+  assert.equal(h.key("a", "z", ctrl), "ab");
+  assert.equal(h.key("a", "z", ctrl), "", "uninterrupted typing still groups");
+});
+
+await check("composer: consecutive IME compositions undo and redo without provisional text", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.composition("a", "Start");
+  h.type("a", "ni", 0, "insertCompositionText", 0);
+  h.type("a", "你", 1500, "insertCompositionText");
+  h.composition("a", "End");
+  h.composition("a", "Start");
+  h.type("a", "你hao", 1550, "insertCompositionText", 1);
+  h.type("a", "你好", 1600, "insertFromComposition");
+  h.composition("a", "End");
+  h.type("a", "你好!", 1650);
+  assert.equal(h.key("a", "z", ctrl), "你好");
+  assert.equal(h.key("a", "z", ctrl), "你");
+  assert.equal(h.key("a", "z", ctrl), "");
+  assert.equal(h.key("a", "y", ctrl), "你");
+  assert.equal(h.key("a", "y", ctrl), "你好");
+  assert.equal(h.key("a", "y", ctrl), "你好!");
+});
+
+await check("composer: canceling an IME composition preserves undo and redo", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "ab");
+  h.type("a", "abc");
+  assert.equal(h.key("a", "z", ctrl), "ab");
+  h.composition("a", "Start");
+  h.type("a", "abx", 0, "insertCompositionText");
+  h.type("a", "ab", 50, "insertCompositionText");
+  h.composition("a", "End");
+  assert.equal(h.key("a", "y", ctrl), "abc");
+  assert.equal(h.key("a", "z", ctrl), "ab");
+  assert.equal(h.key("a", "z", ctrl), "", "no empty undo step");
+});
+
+await check("composer: continuous backward and forward deletions group into one undo step", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "abcd");
+  h.type("a", "abc", 0, "deleteContentBackward", 3, 3);
+  h.type("a", "ab", 50, "deleteContentBackward", 2, 2);
+  assert.equal(h.key("a", "z", ctrl), "abcd");
+
+  h.textarea.setSelectionRange(1, 1);
+  h.type("a", "acd", 100, "deleteContentForward", 1, 1);
+  h.type("a", "ad", 150, "deleteContentForward", 1, 1);
+  assert.equal(h.key("a", "z", ctrl), "abcd");
+});
+
+await check("composer: mid-text typing groups at consecutive carets and splits on caret jump", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "abc");
+  h.textarea.setSelectionRange(1, 1);
+  h.type("a", "aXbc", 0, "insertText", 2, 2);
+  h.type("a", "aXYbc", 50, "insertText", 3, 3);
+  h.textarea.setSelectionRange(5, 5);
+  h.type("a", "aXYbcZ", 100, "insertText", 6, 6);
+  assert.equal(h.key("a", "z", ctrl), "aXYbc", "caret jump without select splits the group");
+  assert.equal(h.key("a", "z", ctrl), "abc", "consecutive mid-text inserts stay grouped");
+});
+
+await check("composer: WebKit IME commit over a selection undoes as one step restoring text and selection", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.type("a", "abc");
+  h.textarea.setSelectionRange(1, 2);
+  h.composition("a", "Start");
+  h.type("a", "axc", 0, "insertCompositionText", 2, 2);
+  h.type("a", "ac", 50, "deleteCompositionText", 1, 1);
+  h.type("a", "aYc", 51, "insertFromComposition", 2, 2);
+  h.composition("a", "End");
+  assert.equal(h.key("a", "z", ctrl), "abc");
+  assert.deepEqual([h.textarea.selectionStart, h.textarea.selectionEnd], [1, 2]);
+  assert.equal(h.key("a", "z", ctrl), "");
+});
+
+await check("composer: preedit-less IME commit after a composition undoes as its own step", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.composition("a", "Start");
+  h.type("a", "ni", 0, "insertCompositionText", 2, 2);
+  h.type("a", "", 10, "deleteCompositionText", 0, 0);
+  h.type("a", "你", 11, "insertFromComposition", 1, 1);
+  h.composition("a", "End");
+  h.select("a", 0);
+  h.select("a", 1);
+  h.type("a", "你……", 60000, "insertFromComposition", 3, 3);
+  h.composition("a", "End");
+  assert.equal(h.key("a", "z", ctrl), "你");
+  assert.equal(h.key("a", "z", ctrl), "");
+});
+
+await check("composer: non-Latin Ctrl+Z and Ctrl+Y use physical key codes while ASCII layouts keep e.key", () => {
+  const h = composerHarness();
+  h.type("a", "first");
+  h.type("a", "second");
+  assert.equal(h.key("a", "я", { ctrlKey: true, code: "KeyZ" }), "first");
+  assert.equal(h.key("a", "н", { ctrlKey: true, code: "KeyY" }), "second");
+  assert.equal(h.key("a", "z", { ctrlKey: true, code: "KeyY" }), "first", "ASCII e.key wins on QWERTZ");
+});
+
+await check("composer: switching between tabs with identical text resets selection only when focused", () => {
+  const h = composerHarness();
+  const selection = () => [h.textarea.selectionStart, h.textarea.selectionEnd];
+  h.type("a", "same");
+  h.type("b", "same");
+  h.render("a");
+  h.textarea.setSelectionRange(1, 3);
+  h.document.activeElement = h.textarea;
+  h.render("b");
+  assert.deepEqual(selection(), [4, 4], "focused composer resets leftover selection to end");
+
+  let calls = 0;
+  const origSetSelectionRange = h.textarea.setSelectionRange.bind(h.textarea);
+  h.textarea.setSelectionRange = (...args) => { calls++; origSetSelectionRange(...args); };
+  h.render("a");
+  assert.equal(calls, 0, "focused composer skips setSelectionRange when caret is already at end");
+
+  origSetSelectionRange(1, 3);
+  h.document.activeElement = {};
+  h.render("b");
+  assert.equal(calls, 0, "unfocused composer does not call setSelectionRange on tab switch");
+  assert.deepEqual(selection(), [1, 3]);
+});
+
+await check("composer: a paste that binds a literal placeholder is undoable and clears redo", () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  const token = "[paste #1 +6 lines]";
+  const raw = "one\ntwo\nthree\nfour\nfive\nsix";
+  h.type("a", token);
+  h.type("a", token + "!");
+  h.key("a", "z", ctrl);
+  h.textarea.setSelectionRange(0, token.length);
+  h.paste("a", [], raw);
+  assert.equal(h.key("a", "y", ctrl), token, "the old redo is gone");
+  assert.equal(h.key("a", "z", ctrl), token);
+  h.send("a");
+  assert.equal(h.sent[0].text, token, "undo restores the literal text");
+
+  h.type("a", token);
+  h.textarea.setSelectionRange(0, token.length);
+  h.paste("a", [], raw);
+  h.key("a", "z", ctrl);
+  h.key("a", "y", ctrl);
+  h.send("a");
+  assert.equal(h.sent[1].text, raw, "redo restores the paste payload");
+});
+
+await check("composer: dropped previews expire when their last history entry is discarded", async () => {
+  const h = composerHarness();
+  const ctrl = { ctrlKey: true };
+  h.render("a");
+  h.drop({ paths: ["/a.png"], skipped: 0 });
+  assert.equal(h.key("a", "z", ctrl), "");
+  h.previews[0].resolve({ kind: "image", thumb: "data:a" });
+  await flush();
+  assert.equal(h.key("a", "y", ctrl), "@/a.png ");
+  assert.equal(h.render("a").chips[0].thumb, "data:a", "redo retains the preview");
+  h.key("a", "z", ctrl);
+  h.type("a", "new");
+  assert.equal(h.drafts().a.dropped["@/a.png"], undefined, "a divergent edit discards the redo-only preview");
+
+  h.drop({ paths: ["/b.png", "/c.png"], skipped: 0 });
+  h.removeChip("a", "@/b.png");
+  const text = h.render("a").text;
+  for (let i = 0; i < 99; i++) h.type("a", text + i);
+  assert.ok(h.drafts().a.dropped["@/b.png"], "undo still reaches the removed mention");
+  h.type("a", text + "99");
+  assert.equal(h.drafts().a.dropped["@/b.png"], undefined);
+  assert.equal(h.render("a").chips[0].token, "@/c.png", "current mentions keep their preview entry");
+});
+
+await check("composer: undo restores a removed chip with the preview that arrived while hidden", async () => {
+  const h = composerHarness();
+  const ctrlKey = true;
+  h.render("a");
+  h.drop({ paths: ["/x.png"], skipped: 0 });
+  h.removeChip("a", "@/x.png");
+  assert.equal(h.render("a").text, "");
+  assert.equal(h.render("a").chips.length, 0);
+  h.previews[0].resolve({ kind: "image", thumb: "data:t" });
+  await flush();
+  assert.equal(h.key("a", "z", { ctrlKey }), "@/x.png ");
+  assert.equal(h.render("a").chips[0].thumb, "data:t");
+  assert.equal(h.key("a", "y", { ctrlKey }), "");
+  assert.equal(h.render("a").chips.length, 0);
+});
+
+await check("composer: undo of a drop or dictation restores the active selection only once", () => {
+  const h = composerHarness();
+  const ctrlKey = true;
+  const selection = () => [h.textarea.selectionStart, h.textarea.selectionEnd];
+  h.type("a", "abcdef");
+  h.type("b", "other");
+  h.render("a");
+  h.textarea.setSelectionRange(1, 3);
+  h.drop({ paths: ["/x.txt"], skipped: 0 });
+  assert.equal(h.key("a", "z", { ctrlKey }), "abcdef");
+  assert.deepEqual(selection(), [1, 3]);
+  h.textarea.setSelectionRange(6, 6);
+  h.render("b");
+  h.render("a");
+  assert.deepEqual(selection(), [6, 6], "returning to the tab must not reselect text");
+
+  h.textarea.setSelectionRange(2, 4);
+  h.dictate("a", "a", "spoken");
+  assert.equal(h.render("a").text, "abcdef spoken");
+  assert.equal(h.key("a", "z", { ctrlKey }), "abcdef");
+  assert.deepEqual(selection(), [2, 4]);
+
+  h.dictate("a", "b", "spoken");
+  assert.equal(h.render("b").text, "other spoken");
+  assert.equal(h.key("b", "z", { ctrlKey }), "other");
+  assert.deepEqual(selection(), [5, 5], "a background edit must not use the active tab's selection");
+});
 
 await check("composer: a drop's preview lands in the tab it was dropped in after a tab switch", async () => {
   const h = composerHarness();

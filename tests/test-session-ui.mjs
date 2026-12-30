@@ -13,9 +13,8 @@ import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const win  = {};
-// session-ui.js is dependency-free; prompt-history.js supplies the real
-// `step` its recall helper is handed in composer.jsx.
-for (const file of ["src/app/session-ui.js", "src/app/prompt-history.js"]) {
+// Use the real dropped-file and prompt-history helpers.
+for (const file of ["src/app/session-ui.js", "src/app/file-drop.js", "src/app/prompt-history.js"]) {
   // eslint-disable-next-line no-new-func
   new Function("window", readFileSync(join(root, file), "utf8"))(win);
 }
@@ -37,6 +36,135 @@ function check(label, fn) {
   }
   passed++;
 }
+
+// ── Draft undo/redo history ──────────────────────────────────────────────
+
+check("undo/redo: continuous typing groups, pause splits, and collapsed pastes round-trip", () => {
+  const type = (draft, text, time) => S.recordEdit(draft, { ...draft, text },
+    [draft.text.length, draft.text.length], { type: "insertText", caret: text.length, time });
+  const typed = type(type(DRAFT_IDLE, "a", 0), "ab", 50);
+  assert.equal(S.stepEdit(typed, false).text, "", "continuous typing undoes as one edit");
+  const later = type(typed, "abc", 2000);
+  assert.equal(S.stepEdit(later, false).text, "ab", "a pause starts another edit");
+  const raw = "one\ntwo\nthree\nfour\nfive\nsix";
+  const { patch, caret } = S.collapsePaste(later, raw, 1, 2);
+  const pasted = S.recordEdit(later, { ...later, ...patch }, [1, 2]);
+  const undone = S.stepEdit({ ...pasted, pendingImages: 1 }, false, [caret, caret]);
+  assert.equal(undone.text, "abc");
+  assert.deepEqual(undone.edits.selection, [1, 2]);
+  assert.equal(undone.pendingImages, 1);
+  const redone = S.stepEdit(undone, true);
+  assert.equal(S.expandPastes(redone.text, redone.pastes), `a${raw}c`);
+  assert.deepEqual(redone.edits.selection, [caret, caret]);
+});
+
+check("undo/redo: deleteContentBackward and deleteContentForward group continuously and split on pause or type switch", () => {
+  const base = { ...DRAFT_IDLE, text: "abcdef" };
+  const edit = (d, text, sel, type, caret, time) =>
+    S.recordEdit(d, { ...d, text }, sel, { type, caret, time });
+
+  let d = edit(base, "abcde", [6, 6], "deleteContentBackward", 5, 0);
+  d = edit(d, "abcd", [5, 5], "deleteContentBackward", 4, 100);
+  assert.equal(S.stepEdit(d, false).text, "abcdef", "continuous backspace undoes as one step");
+  d = edit(d, "abc", [4, 4], "deleteContentBackward", 3, 2000);
+  assert.equal(S.stepEdit(d, false).text, "abcd", "pause splits backspace into a new step");
+
+  let fwd = edit(base, "abdef", [2, 2], "deleteContentForward", 2, 0);
+  fwd = edit(fwd, "abef", [2, 2], "deleteContentForward", 2, 100);
+  assert.equal(S.stepEdit(fwd, false).text, "abcdef", "continuous forward-delete undoes as one step");
+
+  let mixed = edit(base, "abdef", [3, 3], "deleteContentBackward", 2, 0);
+  mixed = edit(mixed, "abef", [2, 2], "deleteContentForward", 2, 50);
+  assert.equal(S.stepEdit(mixed, false).text, "abdef", "switching input type starts a new step");
+  assert.equal(S.stepEdit(S.stepEdit(mixed, false), false).text, "abcdef");
+});
+
+check("undo/redo: mid-text insertText groups at the same caret and splits on caret mismatch", () => {
+  let d = { ...DRAFT_IDLE, text: "ac" };
+  d = S.recordEdit(d, { ...d, text: "axc" }, [1, 1], { type: "insertText", caret: 2, time: 0 });
+  d = S.recordEdit(d, { ...d, text: "axyc" }, [2, 2], { type: "insertText", caret: 3, time: 50 });
+  assert.equal(S.stepEdit(d, false).text, "ac", "consecutive mid-text inserts at matching caret group together");
+  d = S.recordEdit(d, { ...d, text: "zaxyc" }, [0, 0], { type: "insertText", caret: 1, time: 100 });
+  assert.equal(S.stepEdit(d, false).text, "axyc", "caret mismatch starts a new step");
+  assert.equal(S.stepEdit(S.stepEdit(d, false), false).text, "ac");
+});
+
+check("undo/redo: replacing a non-empty selection starts a new step", () => {
+  let d = S.recordEdit(DRAFT_IDLE, { ...DRAFT_IDLE, text: "a" }, [0, 0], { type: "insertText", caret: 1, time: 0 });
+  d = S.recordEdit(d, { ...d, text: "ab" }, [1, 1], { type: "insertText", caret: 2, time: 50 });
+  d = S.recordEdit(d, { ...d, text: "Xb" }, [0, 1], { type: "insertText", caret: 1, time: 100 });
+  const u1 = S.stepEdit(d, false);
+  assert.equal(u1.text, "ab");
+  assert.deepEqual(u1.edits.selection, [0, 1]);
+  assert.equal(S.stepEdit(u1, false).text, "");
+});
+
+check("undo/redo: 100-step cap evicts the oldest snapshot", () => {
+  let d = { ...DRAFT_IDLE, text: "s0" };
+  for (let i = 1; i <= 105; i++) {
+    d = S.recordEdit(d, { ...d, text: `s${i}` }, [d.text.length, d.text.length]);
+  }
+  assert.equal(d.edits.undo.length, 100);
+  assert.equal(d.edits.undo[0].text, "s5", "oldest 5 snapshots evicted");
+  for (let i = 0; i < 100; i++) d = S.stepEdit(d, false);
+  assert.equal(d.text, "s5");
+  assert.equal(S.stepEdit(d, false), d, "no further undo past the cap");
+});
+
+check("undo/redo: finishComposition commits one step and discards a no-op cancel without wiping redo", () => {
+  let d = S.recordEdit(DRAFT_IDLE, { ...DRAFT_IDLE, text: "a" }, [0, 0]);
+  d = S.recordEdit(d, { ...d, text: "ab" }, [1, 1]);
+  d = S.stepEdit(d, false); // text: "a", undo: [""], redo: ["ab"]
+  assert.equal(d.edits.redo.length, 1);
+
+  const cancel = {};
+  let comp = S.recordEdit(d, { ...d, text: "aん" }, [1, 1], { type: "insertCompositionText", caret: 2, time: 0, composition: cancel });
+  comp = S.recordEdit(comp, { ...comp, text: "a" }, [2, 2], { type: "deleteCompositionText", caret: 1, time: 50, composition: cancel });
+  const canceled = S.finishComposition(comp);
+  assert.equal(canceled.text, "a");
+  assert.equal(canceled.edits.undo.length, 1, "canceled composition adds no undo step");
+  assert.equal(canceled.edits.redo.length, 1, "canceled composition preserves redo");
+
+  const commit = {};
+  let active = S.recordEdit(canceled, { ...canceled, text: "a漢" }, [1, 1], { type: "insertCompositionText", caret: 2, time: 100, composition: commit });
+  active = S.recordEdit(active, { ...active, text: "a漢字" }, [2, 2], { type: "insertCompositionText", caret: 3, time: 150, composition: commit });
+  const committed = S.finishComposition(active);
+  assert.equal(committed.edits.undo.length, 2, "committed composition records one step");
+  assert.equal(committed.edits.redo.length, 0);
+  const undone = S.stepEdit(committed, false);
+  assert.equal(undone.text, "a");
+  assert.deepEqual(undone.edits.selection, [1, 1]);
+});
+
+check("recordEdit: works without window.OMP_FILE_DROP and skips pruneDropped when dropped is empty", () => {
+  const soloWin = {};
+  // eslint-disable-next-line no-new-func
+  new Function("window", readFileSync(join(root, "src/app/session-ui.js"), "utf8"))(soloWin);
+  const Solo = soloWin.OMP_SESSION_UI;
+
+  // With non-empty dropped and OMP_FILE_DROP absent: redo discard and 100-step cap must not throw.
+  let d = { ...Solo.DRAFT_IDLE, text: "@/a", dropped: { "@/a": { path: "/a" } } };
+  d = Solo.recordEdit(d, { ...d, text: "x" }, [3, 3]);
+  d = Solo.stepEdit(d, false);
+  d = Solo.recordEdit(d, { ...d, text: "y" }, [3, 3]);
+  assert.equal(d.text, "y");
+  for (let i = 0; i < 101; i++) {
+    d = Solo.recordEdit(d, { ...d, text: `v${i}` }, [d.text.length, d.text.length]);
+  }
+  assert.equal(d.edits.undo.length, 100);
+
+  // With empty dropped: pruneDropped is never called (O(1) fast path).
+  soloWin.OMP_FILE_DROP = { pruneDropped() { throw new Error("pruneDropped should not run for empty dropped"); } };
+  let empty = { ...Solo.DRAFT_IDLE, text: "@a" };
+  empty = Solo.recordEdit(empty, { ...empty, text: "@ab" }, [2, 2], { type: "insertText", caret: 3, time: 0 });
+  empty = Solo.recordEdit(empty, { ...empty, text: "@abc" }, [3, 3], { type: "insertText", caret: 4, time: 50 });
+  empty = Solo.stepEdit(empty, false);
+  empty = Solo.recordEdit(empty, { ...empty, text: "z" }, [2, 2]);
+  for (let i = 0; i < 101; i++) {
+    empty = Solo.recordEdit(empty, { ...empty, text: `e${i}` }, [empty.text.length, empty.text.length]);
+  }
+  assert.equal(empty.edits.undo.length, 100);
+});
 
 const plan  = (map, id) => S.entryOf(map, id, PLAN_IDLE);
 const onPlan = (map, id, fn) => S.updateEntry(map, id, PLAN_IDLE, fn);

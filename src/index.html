@@ -177,9 +177,11 @@
   <script src="app/backdrops-attention.js"></script>
 
   <!-- Per-tab composer draft + plan-mode state (issue #28): pure map and
-       transition helpers. Dependency-free IIFE; design/composer.jsx,
-       app/use-goal-mode.jsx and app-live.jsx destructure
-       window.OMP_SESSION_UI at top level, so it must load before them. -->
+       transition helpers. IIFE; recordEdit calls window.OMP_FILE_DROP.pruneDropped
+       late-bound when draft.dropped is non-empty (app/file-drop.js loads
+       above). design/composer.jsx, app/use-goal-mode.jsx and app-live.jsx
+       destructure window.OMP_SESSION_UI at top level, so it must load before
+       them. -->
   <script src="app/session-ui.js"></script>
   <!-- Live voice RPC state reducer, read by live.js at startup. -->
   <script src="app/live-voice.js"></script>
